@@ -1,0 +1,165 @@
+"""
+ESTADIPROS · El modelo final completo para el producto: el mismo de la submission de Kaggle.
+
+    from modelo_final import ModeloFinal
+    m = ModeloFinal("models/modelo_final.json")
+    Y, t = m.predecir(X, times)     # X: (H, 17, 13, 4) GFS físico · Y: (H, 70, 35, 4), fila 0 = sur
+
+La submission es una mezcla por variable de varias piezas, y aquí se arma con las mismas piezas y pesos:
+  - redes: ensambles de train/e2_train.py (promedio de varias configuraciones y semillas), con objetivo
+    "anom" (corrigen la climatología por hora) o "res" (corrigen el GFS interpolado);
+  - ridges: regresiones ridge con kernel de train/e11_ridge.py y train/e12_mezcla.py.
+
+El archivo JSON dice qué piezas hay y cuánto pesa cada una en RH, T, U y V:
+
+    {"dir_pesos": ".",                                   # carpeta de los .pt, relativa al JSON
+     "redes":  {"red_anom": {"target": "anom", "miembros": [{"pesos": "E9full_s0.pt", "arch": "res", "offs": "..."}]}},
+     "ridges": {"offs": [...], "filas": [2, 15], "columnas": [1, 11], "hora_x": 30.0, "ancho": 2.0,
+                "piezas": {"rid_anom_rbf": {"objetivo": "anom", "kernel": "rbf", "lambdas": [..4..], "tau": 60.0}}},
+     "pesos":  {"red_anom": [..4..], "rid_anom_rbf": [..4..]}}
+
+Los ridges no tienen pesos como una red: su solución depende de todas las horas del train. Por eso se ajustan
+una vez con data/train.npz (alrededor de 1 minuto) y se guardan en models/ridges_<nombre>.npz. Las siguientes
+veces la app solo lee ese archivo. Es el mismo cálculo de los scripts de train/, con todo el train.
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from modelo_e2 import E2, RAIZ, ModeloE2, canales_estaticos, interp_gfs, stats
+
+import torch
+
+VARS = ["RH", "T", "U", "V"]
+
+
+class Ridges:
+    """Ridges con kernel sobre el GFS recortado al entorno del valle. Todas las piezas comparten las variables de entrada."""
+
+    def __init__(self, cfg, cache, data_dir=RAIZ / "data", static_path=None, avisar=print):
+        self.cfg = cfg
+        self.offs = [int(v) for v in cfg["offs"]]
+        self.filas, self.cols = slice(*cfg["filas"]), slice(*cfg["columnas"])
+        self.hs, self.ancho = float(cfg["hora_x"]), float(cfg["ancho"])
+        static_path = static_path or Path(data_dir) / "static.npz"
+        self.grid = canales_estaticos(np.load(static_path))[1]
+        firma = json.dumps(cfg, sort_keys=True)
+        cache = Path(cache)
+        if cache.exists():
+            z = np.load(cache)
+            if str(z["firma"]) == firma:
+                self.d = {k: z[k] for k in z.files if k != "firma"}
+                return
+        avisar("Ajustando los ridges con data/train.npz (solo la primera vez, alrededor de 1 minuto)...")
+        self.d = self._ajustar(Path(data_dir))
+        np.savez(cache, firma=firma, **self.d)
+
+    def _feats(self, Xw, hh, mu, sd):
+        ang = 2 * np.pi * hh / 24
+        hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * self.hs
+        return np.c_[((Xw - mu) / sd)[:, :, self.filas, self.cols].reshape(len(Xw), -1), hora]
+
+    def _ajustar(self, data_dir):
+        """Mismo cálculo que ajustar() de train/e12_mezcla.py y ridges() de train/e11_ridge.py, con todo el train."""
+        if not (data_dir / "train.npz").exists():
+            raise SystemExit(f"No encuentro {data_dir / 'train.npz'}. Baja la data de Kaggle a la carpeta data/ (ver README).")
+        tr = np.load(data_dir / "train.npz")
+        Xtr, Y, t = tr["X"].astype(np.float64), tr["Y"].astype(np.float64), tr["times"].astype(str)
+        N = len(t); h = E2.hour(t)
+        E2.OFFS = self.offs; W = E2.windows(t)
+        mu, sd = Xtr.mean((0, 1, 2)), Xtr.std((0, 1, 2))
+        Ftr = self._feats(Xtr[W], h, mu, sd); mf = Ftr.mean(0); Ftr -= mf
+        G = Ftr @ Ftr.T; sq = np.diag(G).copy()
+        D = sq[:, None] + sq[None] - 2 * G; med = np.median(D)
+        TS = pd.to_datetime(t, format="%Y%m%d%H")
+        edad = (TS.max() - TS).total_seconds().values / 86400
+        Gtr = None
+        d = dict(Ftr=Ftr.astype(np.float32), mf=mf, mu=mu, sd=sd, sq=sq, med=np.float64(med))
+        eig = {}
+        for n, p in self.cfg["piezas"].items():
+            if p["objetivo"] == "res":
+                if Gtr is None: Gtr = interp_gfs(Xtr, self.grid, torch.float64)
+                c = np.stack([(Y - Gtr)[h == k].mean(0) for k in range(24)]); B = Gtr + c[h]
+            else:
+                c = np.stack([Y[h == k].mean(0) for k in range(24)]); B = c[h]
+            A = Y - B; asd = A.std((0, 1, 2)); An = (A / asd).reshape(N, -1); del A, B
+            # Peso por antigüedad exp(-edad / tau): las horas recientes pesan más. Sin tau, todas pesan igual.
+            w = np.exp(-edad / p["tau"]) if p.get("tau") else np.ones(N); s = np.sqrt(w)
+            ym = (w[:, None] * An).sum(0) / w.sum()
+            clave = (p["kernel"], p.get("tau"))
+            if clave not in eig:
+                K = np.exp(-D / (self.ancho * med)) if p["kernel"] == "rbf" else G
+                eig[clave] = np.linalg.eigh(s[:, None] * K * s[None])
+            ev, U = eig[clave]
+            UtY = U.T @ (s[:, None] * (An - ym)); del An
+            alfa = np.empty((N, UtY.shape[1]), np.float32)
+            for v in range(4):   # un lambda por variable; la variable es el último eje de (70, 35, 4)
+                cv = np.arange(v, UtY.shape[1], 4)
+                alfa[:, cv] = s[:, None] * (U @ (UtY[:, cv] / (ev + p["lambdas"][v] * ev.max())[:, None]))
+            d.update({f"{n}__alfa": alfa, f"{n}__ym": ym, f"{n}__asd": asd, f"{n}__c": c.astype(np.float32)})
+        return d
+
+    def predecir(self, X, times):
+        """Devuelve {pieza: (H, 70, 35, 4)} en unidades físicas, fila 0 = sur."""
+        d = self.d; times = np.asarray(times).astype(str); X = np.asarray(X, np.float64)
+        E2.OFFS = self.offs; W = E2.windows(times); h = E2.hour(times)
+        Fq = self._feats(X[W], h, d["mu"], d["sd"]) - d["mf"]
+        Gq = Fq @ d["Ftr"].astype(np.float64).T
+        Kq = {"lin": Gq}
+        if any(p["kernel"] == "rbf" for p in self.cfg["piezas"].values()):
+            Dq = (Fq ** 2).sum(1)[:, None] + d["sq"][None] - 2 * Gq
+            Kq["rbf"] = np.exp(-Dq / (self.ancho * float(d["med"])))
+        Gx, out = None, {}
+        for n, p in self.cfg["piezas"].items():
+            B = d[f"{n}__c"].astype(np.float64)[h]
+            if p["objetivo"] == "res":
+                if Gx is None: Gx = interp_gfs(X, self.grid, torch.float64)
+                B = Gx + B
+            P = B + ((Kq[p["kernel"]] @ d[f"{n}__alfa"].astype(np.float64) + d[f"{n}__ym"]).reshape(-1, 70, 35, 4)) * d[f"{n}__asd"]
+            P[..., 0] = np.clip(P[..., 0], 0, 100); out[n] = P
+        return out
+
+
+class ModeloFinal:
+    def __init__(self, config=RAIZ / "models" / "modelo_final.json", data_dir=RAIZ / "data", static_path=None, avisar=print):
+        config = Path(config); cfg = json.loads(config.read_text(encoding="utf-8"))
+        self.cfg, self.nombre = cfg, cfg.get("nombre", config.stem)
+        data_dir = Path(data_dir); static_path = Path(static_path or data_dir / "static.npz")
+        if not static_path.exists():
+            raise SystemExit(f"No encuentro {static_path}. Baja la data de Kaggle a la carpeta data/ (ver README).")
+        self.static = dict(np.load(static_path))
+        self.grid = canales_estaticos(self.static)[1]
+        dir_pesos = (config.parent / cfg.get("dir_pesos", ".")).resolve()
+        s = stats("full", data_dir=data_dir, static_path=static_path)   # las redes finales se entrenan con todo el train
+        self.redes = {}
+        for n, g in cfg.get("redes", {}).items():
+            self.redes[n] = [ModeloE2(dir_pesos / m["pesos"], arch=m.get("arch", "res"), offs=m["offs"], width=m.get("width", 64),
+                                      split="full", target=g["target"], static_path=static_path, stats_dict=s)
+                             for m in g["miembros"]]
+        self.ridges = None
+        if cfg.get("ridges", {}).get("piezas"):
+            self.ridges = Ridges(cfg["ridges"], config.parent / f"ridges_{config.stem}.npz", data_dir, static_path, avisar)
+        self.pesos = {n: np.asarray(w, np.float64) for n, w in cfg["pesos"].items()}
+        piezas = set(self.redes) | set(cfg.get("ridges", {}).get("piezas", {}))
+        assert set(self.pesos) <= piezas, f"hay pesos para piezas que no existen: {set(self.pesos) - piezas}"
+        assert np.allclose(sum(self.pesos.values()), 1, atol=1e-6), "los pesos de cada variable deben sumar 1"
+
+    def margen(self, offs_extra=0):
+        """Horas de GFS que conviene pedir antes y después del periodo, para que las ventanas queden completas."""
+        o = [abs(v) for g in self.redes.values() for m in g for v in m.offs] + ([abs(v) for v in self.ridges.offs] if self.ridges else [])
+        return max(o) + offs_extra
+
+    def gfs_a_3km(self, X):
+        """El GFS solo, interpolado a la malla de 3 km (para comparar lado a lado con el modelo)."""
+        return interp_gfs(np.asarray(X, np.float32), self.grid)
+
+    def predecir(self, X, times, con_piezas=False):
+        """X: (H, 17, 13, 4) GFS físico, fila 0 = norte. Devuelve (H, 70, 35, 4) físico, fila 0 = sur, y las horas."""
+        times = np.asarray(times).astype(str); X = np.asarray(X, np.float32)
+        P = {n: np.mean([m.predecir(X, times)[0] for m in ms], 0).astype(np.float64) for n, ms in self.redes.items()}
+        if self.ridges is not None: P.update(self.ridges.predecir(X, times))
+        Y = np.stack([sum(w[v] * P[n][..., v] for n, w in self.pesos.items()) for v in range(4)], -1)
+        Y[..., 0] = np.clip(Y[..., 0], 0, 100); Y = Y.astype(np.float32)
+        return (Y, times, P) if con_piezas else (Y, times)

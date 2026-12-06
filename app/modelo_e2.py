@@ -10,8 +10,10 @@ ESTADIPROS · Carga el modelo de train/e2_train.py para usarlo en el producto.
 - La arquitectura se replica aquí porque en e2_train.py está definida dentro de main(). La carga usa
   strict=True: si e2_train.py cambia la red, la carga falla en vez de dar predicciones silenciosamente malas.
 - La normalización (mu, sd, climatología por hora, anom_sd) no viene en el .pt. Se calcula con las mismas
-  fórmulas del entrenamiento y se guarda en models/e2_stats_<split>.npz, para que la app no necesite train.npz.
+  fórmulas del entrenamiento y se guarda en models/e2_stats_<split>.npz, para no recalcularla en cada arranque.
   split="val" para pesos entrenados sin las 2 últimas semanas de junio; split="full" para pesos con --full.
+- target="anom": la red corrige la climatología por hora. target="res" (e2_train.py --target res): la red
+  corrige el GFS interpolado a 3 km más el residuo medio por hora (`rc`), que también va en el archivo de stats.
 """
 import importlib.util
 from pathlib import Path
@@ -38,8 +40,20 @@ E2 = _cargar_e2_train()
 # ---------------------------------------------------------------------------
 # Normalización: mismas fórmulas que main() de e2_train.py
 # ---------------------------------------------------------------------------
-def calcular_stats(split, data_dir=RAIZ / "data"):
-    tr = np.load(Path(data_dir) / "train.npz")
+def interp_gfs(X, grid, dtype=torch.float32):
+    """GFS (H, 17, 13, 4), fila 0 = norte -> bilineal a la malla de 3 km (H, 70, 35, 4), fila 0 = sur."""
+    G = torch.tensor(grid, dtype=dtype); out = []
+    for s in range(0, len(X), 256):
+        x = torch.tensor(np.asarray(X[s:s + 256]), dtype=dtype).permute(0, 3, 1, 2)
+        out.append(F.grid_sample(x, G.expand(len(x), -1, -1, -1), align_corners=True).permute(0, 2, 3, 1).numpy())
+    return np.concatenate(out)
+
+
+def calcular_stats(split, data_dir=RAIZ / "data", static_path=None):
+    data_dir = Path(data_dir)
+    if not (data_dir / "train.npz").exists():
+        raise SystemExit(f"No encuentro {data_dir / 'train.npz'}. Baja la data de Kaggle a la carpeta data/ (ver README).")
+    tr = np.load(data_dir / "train.npz")
     Xtr, Ytr, ttr = tr["X"], tr["Y"], tr["times"].astype(str)
     val = ttr >= "2024061600"
     trn = np.ones_like(val) if split == "full" else ~val
@@ -48,14 +62,23 @@ def calcular_stats(split, data_dir=RAIZ / "data"):
     asd = (Ytr[trn] - clim[htr[trn]]).std((0, 1, 2)).astype(np.float32)
     mu = Xtr[trn].mean((0, 1, 2)).astype(np.float32)
     sd = Xtr[trn].std((0, 1, 2)).astype(np.float32)
-    return dict(mu=mu, sd=sd, clim=clim, asd=asd)
+    # Objetivo 'res': residuo medio por hora respecto del GFS interpolado, y la escala de lo que corrige la red
+    _, grid = canales_estaticos(np.load(static_path or data_dir / "static.npz"))
+    Gtr = interp_gfs(Xtr, grid); Dr = Ytr[trn] - Gtr[trn]
+    rc = np.stack([Dr[htr[trn] == k].mean(0) for k in range(24)]).astype(np.float32); del Dr
+    Btr = (Gtr + rc[htr]).astype(np.float32)
+    asd_res = (Ytr[trn] - Btr[trn]).std((0, 1, 2)).astype(np.float32)
+    return dict(mu=mu, sd=sd, clim=clim, asd=asd, rc=rc, asd_res=asd_res)
 
 
-def stats(split, ruta=None):
+def stats(split, ruta=None, data_dir=RAIZ / "data", static_path=None):
     ruta = Path(ruta or RAIZ / "models" / f"e2_stats_{split}.npz")
-    if not ruta.exists():
-        np.savez_compressed(ruta, **calcular_stats(split))
-    return dict(np.load(ruta))
+    if ruta.exists():
+        s = dict(np.load(ruta))
+        if "rc" in s: return s          # los archivos viejos no traen el residuo medio: se recalculan
+    s = calcular_stats(split, data_dir, static_path)
+    np.savez_compressed(ruta, **s)
+    return s
 
 
 def canales_estaticos(st):
@@ -126,12 +149,14 @@ class Net(nn.Module):
 # Interfaz para el producto
 # ---------------------------------------------------------------------------
 class ModeloE2:
-    def __init__(self, pesos, arch="res", offs="-2,-1,0,1,2", width=64, split="full",
-                 static_path=RAIZ / "data" / "static.npz", stats_path=None):
+    def __init__(self, pesos, arch="res", offs="-2,-1,0,1,2", width=64, split="full", target="anom",
+                 static_path=RAIZ / "data" / "static.npz", stats_path=None, stats_dict=None):
         self.offs = [int(v) for v in offs.split(",")] if isinstance(offs, str) else list(offs)
+        self.target = target
         st = np.load(static_path)
         stat, grid = canales_estaticos(st)
-        self.s = stats(split, stats_path)
+        self.grid = grid
+        self.s = stats_dict or stats(split, stats_path, static_path=static_path)
         self.net = Net(width, arch, len(self.offs), stat, grid)
         self.net.load_state_dict(torch.load(pesos, map_location="cpu", weights_only=True), strict=True)
         self.net.eval()
@@ -143,12 +168,17 @@ class ModeloE2:
         W = E2.windows(times)                   # (H, n_offs) índices, mismo relleno que en el entrenamiento
         h = E2.hour(times)
         Xn = ((X - self.s["mu"]) / self.s["sd"]).astype(np.float32)
-        clim, asd = torch.tensor(self.s["clim"]), torch.tensor(self.s["asd"])
+        if self.target == "res":                # base = GFS interpolado + residuo medio por hora
+            base = (interp_gfs(X, self.grid) + self.s["rc"][h]).astype(np.float32)
+            asd = torch.tensor(self.s["asd_res"])
+        else:                                   # base = climatología por hora
+            base = self.s["clim"][h]; asd = torch.tensor(self.s["asd"])
+        base = torch.tensor(base)
         out = []
         with torch.no_grad():
             for i in range(0, len(W), bs):
                 x = torch.tensor(Xn[W[i:i + bs]]); hh = torch.tensor(h[i:i + bs], dtype=torch.long)
-                out.append((clim[hh] + self.net(x, hh.float()) * asd).numpy())
+                out.append((base[i:i + bs] + self.net(x, hh.float()) * asd).numpy())
         Y = np.concatenate(out)
         Y[..., 0] = np.clip(Y[..., 0], 0, 100)
         return Y, times
