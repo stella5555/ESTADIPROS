@@ -65,6 +65,7 @@ def main():
     ap.add_argument('--offs', default='-2,-1,0,1,2')                    # horas del GFS alrededor de t
     ap.add_argument('--wd', type=float, default=1e-4); ap.add_argument('--drop', type=float, default=0.0)
     ap.add_argument('--stop', type=int, default=0)   # corta en esta época manteniendo el calendario de --epochs (para --full)
+    ap.add_argument('--noise', type=float, default=0.0)   # ruido gaussiano en la entrada GFS normalizada (regularización)
     a = ap.parse_args()
     global OFFS
     OFFS = [int(v) for v in a.offs.split(',')]
@@ -173,6 +174,7 @@ def main():
         for s in range(0, len(itr), a.bs):
             b = itr[s:s + a.bs]; x, hh = batch(Xtr_n, Wtr, htr, b)
             y = (torch.tensor(Ytr[b], device=DEV) - CLIM[hh]) / ASD
+            if a.noise: x = x + a.noise * torch.randn_like(x)
             loss = F.mse_loss(model(x, hh.float()), y)
             opt.zero_grad(); loss.backward(); opt.step(); sched.step(); step += 1
             d = min(0.998, (1 + step) / (10 + step))
@@ -182,7 +184,9 @@ def main():
         if not a.full:   # early stopping: se guarda el mejor estado del EMA en validación
             Pv = predict(ema, Xtr_n, Wtr[vi], htr[vi])
             rm = np.sqrt(((Pv - Ytr[vi]) ** 2).mean((0, 1, 2))); sc = 1 - (rm / clim_rmse_val).mean()
-            if sc > best: best, best_ep, best_state = sc, ep + 1, {k: v.clone() for k, v in ema.state_dict().items()}
+            if sc > best:
+                best, best_ep, best_state = sc, ep + 1, {k: v.clone() for k, v in ema.state_dict().items()}
+                np.save(os.path.join(SUBS, f'{name}_val.npy'), Pv.astype(np.float32))   # para elegir el ensamble en validación
             msg += f' · score val {sc:.4f} · RMSE {dict(zip(VARS, rm.round(3)))}'
         print(msg, flush=True)
     if not a.full:
@@ -197,27 +201,55 @@ def main():
 
 
 def kaggle_plan():
-    """Plan automático en Kaggle (sin argumentos): validación con early stopping y luego entrenamiento con todo el train
-    cortado en la mejor época de validación, 3 semillas por arquitectura, y ensambles."""
+    """Plan v6 en Kaggle (sin argumentos):
+    1) cada configuración se entrena con validación y early stopping (guarda su predicción de validación);
+    2) se elige el ensamble con selección hacia adelante sobre la validación (solo se agrega lo que sube el score);
+    3) cada configuración elegida se reentrena con todo el train, cortada en su mejor época, con 5 semillas;
+    4) FINAL_ensemble.csv promedia todas esas corridas."""
     import subprocess, sys, json
     run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
     E = '30'; REG = ('--wd', '0.05', '--drop', '0.1')
-    cfg = {'E2': ('--arch', 'res'), 'E3': ('--arch', 'unet'), 'E4': ('--arch', 'unet', '--offs=-4,-3,-2,-1,0,1,2,3,4')}
+    LONG = '--offs=-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12'
+    cfg = {'E2': ('--arch', 'res'),                                    # referencia (0.3441)
+           'E5': ('--arch', 'res', '--width', '96'),                   # más ancho
+           'E6': ('--arch', 'unet', '--lr', '4e-4'),                   # U-Net con lr menor
+           'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),         # ±3 h
+           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),   # ±6 h
+           'E9': ('--arch', 'res', LONG),                              # contexto largo ±12 h (memoria del WRF)
+           'E10': ('--arch', 'res', '--noise', '0.1')}                 # ruido en la entrada
     res = {}
     for k, c in cfg.items():
         run('--epochs', E, *c, *REG, '--name', f'{k}val_s0')
         try: res[k] = json.load(open(os.path.join(SUBS, f'{k}val_s0_best.json')))
-        except Exception: pass
-    print('RESUMEN VALIDACION:', res, flush=True)
-    top = sorted(res, key=lambda k: -res[k]['score'])[:2]
+        except Exception as e: print('falló', k, e, flush=True)
+    print('RESUMEN VALIDACION:', {k: round(v['score'], 4) for k, v in res.items()}, flush=True)
+
+    tr = np.load(os.path.join(DATA, 'train.npz')); Y = tr['Y']; t = tr['times'].astype(str); h = hour(t)
+    val = t >= '2024061600'; Yv = Y[val]
+    climv = np.stack([Y[~val][h[~val] == k].mean(0) for k in range(24)])
+    cr = np.sqrt(((climv[h[val]] - Yv) ** 2).mean((0, 1, 2)))
+    score = lambda P: float(1 - (np.sqrt(((P - Yv) ** 2).mean((0, 1, 2))) / cr).mean())
+    preds = {k: np.load(os.path.join(SUBS, f'{k}val_s0_val.npy')) for k in res
+             if os.path.exists(os.path.join(SUBS, f'{k}val_s0_val.npy'))}
+    sel, cur = [], -9.0
+    while len(sel) < 4:
+        cands = [(score(np.mean([preds[j] for j in sel + [k]], 0)), k) for k in preds if k not in sel]
+        if not cands: break
+        sc, k = max(cands)
+        if sc <= cur + 1e-4: break
+        sel.append(k); cur = sc
+        print(f'ENSAMBLE VAL {sel}: {sc:.4f}', flush=True)
+    json.dump({'val': {k: v for k, v in res.items()}, 'seleccion': sel, 'score_ensamble_val': cur},
+              open(os.path.join(SUBS, 'resumen_v6.json'), 'w'), indent=1)
+
     names = []
-    for k in top:
-        for s in ('0', '1', '2'):
-            run('--epochs', E, '--stop', str(res[k]['epoch']), *cfg[k], *REG, '--full', '--seed', s, '--name', f'{k}full_s{s}')
+    for k in sel:
+        for s in range(5):
+            run('--epochs', E, '--stop', str(res[k]['epoch']), *cfg[k], *REG, '--full', '--seed', str(s), '--name', f'{k}full_s{s}')
             names.append(f'{k}full_s{s}')
-        run('--ensemble', *[f'{k}full_s{s}' for s in '012'], '--name', f'{k}_ensemble')
-    run('--ensemble', *names, *[f'{k}val_s0' for k in top], '--name', 'TOP_ensemble')
-    print('LISTO', flush=True)
+        run('--ensemble', *[f'{k}full_s{s}' for s in range(5)], '--name', f'{k}_ensemble')
+    run('--ensemble', *names, '--name', 'FINAL_ensemble')
+    print('LISTO', sel, round(cur, 4), flush=True)
 
 
 if __name__ == '__main__':
