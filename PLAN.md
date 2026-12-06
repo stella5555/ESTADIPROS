@@ -97,8 +97,11 @@ Tiene dos vistas conectadas: agricultor o ganadero, y municipio. El detalle est�
 
 ## Estructura del video (5 min)
 
-1. **0:00 a 0:30 · El problema con una persona.** Un guía en Huaraz frente a un pronóstico que da una sola cifra para el valle y la cumbre.
-2. **0:30 a 1:00 · La solución en una frase,** con la imagen del GFS borroso al lado de nuestro mapa nítido.
-3. **1:00 a 3:30 · Demo en vivo,** con el GFS de hoy: se elige la ruta, se ve el semáforo, la explicación y la comparación con el GFS.
-4. **3:30 a 4:20 · El modelo:** arquitectura, score y el caso donde el GFS falla y nosotros acertamos.
-5. **4:20 a 5:00 · Impacto, limitaciones y próximos pasos.**
+1. **0:00 a 0:30 · El problema con una persona.** Una agricultora de un anexo del Callejón de Huaylas, con su papa en plena fase, frente a un pronóstico que da una sola cifra para el fondo del valle y la puna. No sabe si esta noche hiela en su parcela.
+2. **0:30 a 1:00 · La solución en una frase,** con la imagen del GFS borroso al lado de nuestro mapa nítido de temperatura mínima nocturna.
+3. **1:00 a 3:30 · Demo en vivo,** con el GFS de hoy:
+   - **Perfil parcela:** se elige la zona, el cultivo y la fase, y se ve el semáforo, la acción con su hora (por ejemplo, "riega antes de las 4 a. m.") y el mensaje en español y quechua listo para WhatsApp.
+   - **Vista municipio:** el ranking de anexos por riesgo de helada en las próximas 24 h.
+   - **Modo caso real:** una noche fría de julio de 2024 donde el GFS no ve la helada y nuestro modelo sí.
+4. **3:30 a 4:20 · El modelo:** arquitectura, score y por qué acierta (altura, valle).
+5. **4:20 a 5:00 · Impacto, limitaciones y próximos pasos.** En los últimos 20 s, la extensión a otros usuarios: crías de alpaca u ovino, y rutas de montaña y hielo en carretera.
