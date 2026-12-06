@@ -86,7 +86,7 @@ def main():
     w = [float(min(ws, key=lambda p: rel0(p * Pnn + (1 - p) * Pd)[v])) for v in range(4)]
     P0 = np.stack([w[v] * Pnn[..., v] + (1 - w[v]) * Pd[..., v] for v in range(4)], -1)
     print(f"00 UTC en validación ({len(ia)} días de train, {len(ib)} de val) · RMSE relativo [RH T U V]")
-    print("  redes v6        ", rel0(Pnn).round(3)); print("  ridge dedicado  ", rel0(Pd).round(3), "kernel y lambda:", [(k, round(l, 5)) for k, l in eleg])
+    print("  redes           ", rel0(Pnn).round(3)); print("  ridge dedicado  ", rel0(Pd).round(3), "kernel y lambda:", [(k, round(l, 5)) for k, l in eleg])
     print("  dedicado + redes", rel0(P0).round(3), "peso de las redes:", w, flush=True)
 
     E11v = np.load(os.path.join(a.e11, "E11_red_ridge_val.npy")).astype(np.float64); E13v = E11v.copy(); E13v[en_val] = P0
