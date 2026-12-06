@@ -1,6 +1,6 @@
 {
  "nombre": "E11 · 20 redes de v6 (anomalía) + ridge RBF + ridge lineal",
- "dir_pesos": "../data/kaggle_v6",
+ "dir_pesos": ".",
  "redes": {
   "red_anom": {
    "target": "anom",
