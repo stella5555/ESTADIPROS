@@ -3,6 +3,8 @@ data/*
 !data/README.md
 *.npz
 *.csv
+# Excepción: los datos fijos del producto (lista de sectores) sí van al repo
+!app/datos/*.csv
 
 # Caché del GFS y salidas del producto
 gfs_cache.npz

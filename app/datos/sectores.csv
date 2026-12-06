@@ -1,0 +1,50 @@
+sector,provincia,lat,lon,fila,columna,altura_celda_m
+Aija,Aija,-9.781,-77.6097,18,15,3356
+La Merced,Aija,-9.7354,-77.6165,20,15,3792
+Chacas,Asunción,-9.1621,-77.366,41,24,3347
+Aquia,Bolognesi,-10.0745,-77.1448,7,32,4263
+Chiquián,Bolognesi,-10.1504,-77.1563,4,32,3742
+Huasta,Bolognesi,-10.1236,-77.1464,5,32,3556
+Lampas,Bolognesi,-10.1964,-77.2074,3,30,4170
+Ticllos,Bolognesi,-10.2524,-77.1911,0,31,3588
+Carhuaz,Carhuaz,-9.2819,-77.6447,36,14,2871
+Marcará,Carhuaz,-9.3226,-77.6039,35,16,2882
+Pariahuanca,Carhuaz,-9.365,-77.5807,33,17,3047
+Shilla,Carhuaz,-9.2307,-77.6257,38,15,3188
+Vicos,Carhuaz,-9.3279,-77.5522,35,18,3328
+San Luis,Carlos Fermín Fitzcarrald,-9.0833,-77.35,44,25,2869
+Collón,Huaraz,-9.3941,-77.5261,32,19,3650
+Huaraz,Huaraz,-9.5261,-77.5287,27,18,3187
+Jangas,Huaraz,-9.4025,-77.5758,32,17,2980
+Llupa,Huaraz,-9.5142,-77.4715,28,21,3639
+Olleros,Huaraz,-9.6668,-77.4656,22,21,3562
+Pampas Grande,Huaraz,-9.6667,-77.8333,22,7,3822
+Pira,Huaraz,-9.5816,-77.7077,25,12,3790
+Tinco,Huaraz,-9.5553,-77.6564,26,14,4001
+Acopalca,Huari,-9.3286,-77.1848,35,31,3541
+Chavín de Huántar,Huari,-9.5791,-77.1776,25,31,3703
+Huari,Huari,-9.3472,-77.1707,34,32,3095
+Huántar,Huari,-9.4519,-77.1752,30,31,3865
+Machac,Huari,-9.6388,-77.2028,23,30,4053
+San Marcos,Huari,-9.5249,-77.1568,27,32,3245
+Caraz,Huaylas,-9.0485,-77.8101,45,8,2293
+Piscobamba,Mariscal Luzuriaga,-8.8652,-77.3586,52,25,3268
+Pomabamba,Pomabamba,-8.8333,-77.4667,53,21,3308
+Carpa,Recuay,-9.8167,-77.3,17,27,4554
+Conococha,Recuay,-10.122,-77.2932,5,27,4231
+Cotaparaco,Recuay,-9.994,-77.5877,10,16,3482
+Cátac,Recuay,-9.8,-77.4333,17,22,3644
+Pachacoto,Recuay,-9.8667,-77.4167,15,23,3819
+Pampas Chico,Recuay,-10.1153,-77.3978,6,23,3803
+Pariay,Recuay,-10.0819,-77.3038,7,27,4011
+Querococha,Recuay,-9.7375,-77.341,20,25,4365
+Recuay,Recuay,-9.7221,-77.4563,20,21,3533
+Shiqui,Recuay,-10.03,-77.2933,9,27,4069
+Tapacocha,Recuay,-10.0097,-77.5683,9,17,3729
+Ticapampa,Recuay,-9.7566,-77.4453,19,21,3666
+Utcuyacu,Recuay,-9.823,-77.4223,16,22,3836
+Mancos,Yungay,-9.1911,-77.7133,40,12,2672
+Musho,Yungay,-9.1697,-77.6726,41,13,3137
+Vaquería,Yungay,-9.0169,-77.5392,46,18,4200
+Yanama,Yungay,-9.0209,-77.471,46,21,3636
+Yungay,Yungay,-9.1383,-77.7436,42,11,2952
