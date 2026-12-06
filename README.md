@@ -36,7 +36,7 @@ python -m streamlit run app/app.py
 La app se abre en `http://localhost:8501`.
 
 - El paso 3 también se puede hacer a mano: baja los archivos desde la pestaña *Data* de la competencia y déjalos en `data/`. La app usa `static.npz` (el relieve) y `train.npz`.
-- El primer arranque tarda unos 30 segundos más, porque la app ajusta las regresiones ridge con `train.npz` y las guarda en caché. Después carga en 2 segundos.
+- El primer arranque tarda cerca de un minuto, porque la app ajusta las regresiones ridge con `train.npz` y baja el GFS. Las dos cosas quedan en caché y después carga en pocos segundos.
 - Un pronóstico de 24 horas tarda unos 7 segundos en la CPU de una laptop.
 
 ## Qué vas a ver
