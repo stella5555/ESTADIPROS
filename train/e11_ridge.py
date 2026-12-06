@@ -18,6 +18,7 @@ Necesita las salidas del plan v6 de Kaggle (e2_train.py sin argumentos) en --nn:
 
 Uso:
   python train/e11_ridge.py --nn data/kaggle_v6           # -> data/subs/E11_red_ridge.csv
+El notebook train/submission_notebook.ipynb corre toda la cadena (redes + ridge + mezcla) de principio a fin.
 """
 import argparse, json, os, sys
 
@@ -27,8 +28,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2_train as E2   # mismas funciones windows() y hour() del entrenamiento
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
+DATA = E2.DATA   # data oficial: /kaggle/input/... en Kaggle, data/ en local
 CFG = ["E9", "E7", "E8", "E6"]
 OFFS = [-6, -4, -3, -2, -1, 0, 1, 2, 3, 4, 6]
 ROWS, COLS, HS, ANCHO = slice(2, 15), slice(1, 11), 30.0, 2.0
@@ -37,7 +37,8 @@ ROWS, COLS, HS, ANCHO = slice(2, 15), slice(1, 11), 30.0, 2.0
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nn", default=os.path.join(DATA, "kaggle_v6"))
-    ap.add_argument("--out", default=os.path.join(DATA, "subs"))
+    ap.add_argument("--out", default=E2.SUBS)
+    ap.add_argument("--semillas", type=int, default=5)   # corridas full por configuración
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -94,14 +95,15 @@ def main():
                                           for v in range(4)], -1)
     s_nn, s_mix = 1 - rel(Pnn).mean(), 1 - rel(mezcla(Pnn, Pv["rbf"], Pv["lin"])).mean()
     print(f"red sola val: {s_nn:.4f} | mezcla val: {s_mix:.4f}")
-    print("pesos (red, rbf, lineal) RH, T, U, V:", [(float(p), float(q), round(1 - p - q, 2)) for p, q in w], flush=True)
+    np.save(os.path.join(a.out, "E11_red_ridge_val.npy"), mezcla(Pnn, Pv["rbf"], Pv["lin"]).astype(np.float32))   # para app/calibrar.py
+    print("pesos (red, rbf, lineal) RH, T, U, V:", [(float(p), float(q), round(float(1 - p - q), 2)) for p, q in w], flush=True)
 
     # 2) Test: ridge con todo el train y las mismas lambdas relativas; red = promedio de las corridas full de v6
     ot = ridges(np.ones(N, bool), Xte[Wte], hte, lam_rel={k: sorted(set(lam[k])) for k in lam})
     Pt = {k: np.stack([ot[k][lam[k][v]][..., v] for v in range(4)], -1) for k in ot}
     f = os.path.join(a.nn, "E6789_red_v6_test.npy")
     Pnt = (np.load(f).astype(np.float64) if os.path.exists(f) else
-           np.mean([np.load(os.path.join(a.nn, f"{k}full_s{s}_test.npy")).astype(np.float64) for k in CFG for s in range(5)], 0))
+           np.mean([np.load(os.path.join(a.nn, f"{k}full_s{s}_test.npy")).astype(np.float64) for k in CFG for s in range(a.semillas)], 0))
     P = mezcla(Pnt, Pt["rbf"], Pt["lin"]); P[..., 0] = np.clip(P[..., 0], 0, 100)
     E2.SUBS, E2.DATA = a.out, DATA
     E2.write_sub(P.astype(np.float32), tte, "E11_red_ridge")

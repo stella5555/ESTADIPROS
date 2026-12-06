@@ -16,6 +16,9 @@ Piezas:
 Uso:
   python train/e12_mezcla.py --solo-ridge        # calcula y guarda los ridges (data/subs/e12_ridges.npz)
   python train/e12_mezcla.py --v6 data/kaggle_v6 --v7 data/kaggle_v7   # mezcla y submission E12_mezcla.csv
+  python train/e12_mezcla.py --piezas red_anom,rid_anom_rbf,rid_anom_lin --nombre E12_soloanom
+                                                 # misma receta sin las piezas 'res' (para comparar con E11)
+Guarda también {nombre}_val.npy (la mezcla en la validación normal), que usa app/calibrar.py.
 """
 import argparse, json, os, sys
 
@@ -125,6 +128,8 @@ def main():
     ap.add_argument("--solo-ridge", action="store_true")
     ap.add_argument("--v6", default=os.path.join(DATA, "kaggle_v6")); ap.add_argument("--v7", default=os.path.join(DATA, "kaggle_v7"))
     ap.add_argument("--recalcular", action="store_true")
+    ap.add_argument("--piezas", default="")          # lista separada por comas; vacío = todas
+    ap.add_argument("--nombre", default="E12_mezcla")
     a = ap.parse_args()
     if a.solo_ridge or a.recalcular or not os.path.exists(CACHE):
         piezas = ridges()
@@ -140,6 +145,7 @@ def main():
     piezas["red_res"] = (np.mean([ld(f"{a.v7}/{k}resval_s0_val.npy") for k in CFG], 0),
                          np.mean([ld(f"{a.v7}/{k}resgap_s0_val.npy") for k in CFG], 0),
                          np.mean([ld(f"{a.v7}/{k}resfull_s{s}_test.npy") for k in CFG for s in range(3)], 0))
+    if a.piezas: piezas = {n: piezas[n] for n in a.piezas.split(",")}
     nombres = list(piezas)
     for n in nombres:
         Pn, Pg, _ = piezas[n]
@@ -155,13 +161,14 @@ def main():
     for P in (Pn, Pg, Pt): P[..., 0] = np.clip(P[..., 0], 0, 100)
     print("\npesos por variable (RH, T, U, V):")
     for j, n in enumerate(nombres): print(f"  {n:14s}", [round(float(W[v][j]), 3) for v in range(4)])
-    print(f"MEZCLA E12 · val normal {1 - rel(Pn).mean():.4f} {rel(Pn).round(4)} · a 1 mes {1 - rel(Pg).mean():.4f} {rel(Pg).round(4)}")
+    print(f"MEZCLA {a.nombre} · val normal {1 - rel(Pn).mean():.4f} {rel(Pn).round(4)} · a 1 mes {1 - rel(Pg).mean():.4f} {rel(Pg).round(4)}")
     E2.SUBS, E2.DATA = SUBS, DATA
-    E2.write_sub(Pt.astype(np.float32), tte, "E12_mezcla")
-    np.save(os.path.join(SUBS, "E12_mezcla_test.npy"), Pt.astype(np.float32))
+    E2.write_sub(Pt.astype(np.float32), tte, a.nombre)
+    np.save(os.path.join(SUBS, f"{a.nombre}_test.npy"), Pt.astype(np.float32))
+    np.save(os.path.join(SUBS, f"{a.nombre}_val.npy"), Pn.astype(np.float32))
     json.dump({"piezas": nombres, "pesos_por_variable": [[float(x) for x in w] for w in W],
                "val_normal": float(1 - rel(Pn).mean()), "val_1mes": float(1 - rel(Pg).mean())},
-              open(os.path.join(SUBS, "E12_config.json"), "w"), indent=1)
+              open(os.path.join(SUBS, "E12_config.json" if a.nombre == "E12_mezcla" else f"{a.nombre}_config.json"), "w"), indent=1)
 
 
 if __name__ == "__main__":

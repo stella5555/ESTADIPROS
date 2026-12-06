@@ -22,6 +22,7 @@ if _kag:   # corriendo en un notebook de Kaggle: data oficial en /kaggle/input, 
 else:
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     DATA = os.path.join(ROOT, 'data'); SUBS = os.path.join(DATA, 'subs')
+SUBS = os.environ.get('ESTADIPROS_SALIDAS', SUBS)   # el notebook reproducible escribe en su propia carpeta
 DEV = 'cuda' if torch.cuda.is_available() else 'cpu'
 VARS = ['RH', 'T', 'U', 'V']
 OFFS = [-2, -1, 0, 1, 2]
