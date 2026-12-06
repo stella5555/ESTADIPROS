@@ -1,0 +1,192 @@
+"""
+Qasa · Escudo contra Heladas · Servidor local de la app.
+
+    python app/servidor.py                  # abre http://localhost:8000
+    python app/servidor.py --host 0.0.0.0   # para abrirla también desde un celular en la misma red wifi
+
+Solo usa la biblioteca estándar de Python. Sirve la interfaz (app/web/) y tres rutas de datos:
+  /api/malla     relieve de 3 km, sectores y perfiles (inmediato, para dibujar el valle mientras carga el modelo)
+  /api/datos     GFS de Open-Meteo -> modelo final de Kaggle -> capa de decisión (app/heladas.py), por noche
+  /api/reporte   guarda el reporte "¿heló?" del agricultor · /api/reportes los lista para el municipio
+"""
+import argparse
+import gzip
+import json
+import os
+import threading
+import time
+import webbrowser
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+
+import heladas as H
+
+APP = Path(__file__).resolve().parent
+WEB = APP / "web"
+RAIZ = APP.parent
+CONFIG = Path(os.environ.get("QASA_MODELO", RAIZ / "models" / "modelo_final.json"))
+if not CONFIG.exists(): CONFIG = RAIZ / "models" / "modelo_E11.json"
+CASO_REAL = "2024-07-28"
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱", "floracion": "🌸", "fructificacion": "🧺",
+          "recien_nacidas": "🍼", "destetadas": "🐑"}
+TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".svg": "image/svg+xml", ".png": "image/png", ".mp3": "audio/mpeg", ".json": "application/json; charset=utf-8", ".ico": "image/x-icon"}
+
+SECTORES = H.cargar_sectores()
+STATIC = dict(np.load(RAIZ / "data" / "static.npz"))
+DEM = STATIC["dem"].astype(float)
+SESGO = np.vectorize(lambda a: H.error_modelo(a)[0])(DEM)      # sesgo de la mínima por altura, medido en validación
+COMBOS = [(p, f) for p, d in H.PERFILES.items() for f in d["fases"]]
+
+_candado = threading.Lock()
+_modelo = None
+_cache = {}      # (modo, fecha) -> (momento, respuesta en JSON, datos crudos)
+
+
+def ahora_lima():
+    return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
+
+
+def modelo():
+    global _modelo
+    if _modelo is None:
+        from modelo_final import ModeloFinal
+        print("Cargando el modelo de Kaggle (la primera vez tarda cerca de un minuto)...", flush=True)
+        _modelo = ModeloFinal(CONFIG, avisar=lambda *a: print(*a, flush=True))
+    return _modelo
+
+
+def malla():
+    return dict(filas=DEM.shape[0], columnas=DEM.shape[1], dem=[int(v) for v in DEM.ravel()],
+                sectores=[dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"]) for s in SECTORES],
+                perfiles={p: dict(nombre=d["nombre"], emoji=EMOJIS[p], tipo=d["tipo"], fuente=d["fuente"],
+                                  fases=[dict(clave=f, nombre=v["nombre"], emoji=EMOJIS[f], critico=v["critico"], fuerte=v["fuerte"]) for f, v in d["fases"].items()])
+                          for p, d in H.PERFILES.items()},
+                calibracion=H.CALIBRACION, quechua_revisado=bool(H.MENSAJES.get("quechua_revisado")),
+                margen_hoja=H.MARGEN_HOJA["cultivo"], caso_real=CASO_REAL, modelo=CONFIG.stem)
+
+
+def _compacto(e, s, cuando):
+    p = H.PERFILES[e["perfil"]]; serie = e["serie_st"] if p["variable"] == "sensacion" else e["serie_T"]
+    t, o = H.titular(e); r1 = lambda v: round(float(v), 1)
+    return dict(c=e["color"], p=round(100 * e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]),
+                hmin=H.hora_12(e["hora_min"]), kmin=int(np.argmin(serie)), lim=H.hora_12(e["limite"]), lim_iso=e["limite"].isoformat(),
+                gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]),
+                serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], titulo=t, orden=o,
+                pasos=[list(x) for x in H.PASOS.get((p["tipo"], e["color"]), [])],
+                msg=dict(es=H.mensaje(e, "es"), qu=H.mensaje(e, "qu")), voz=H.texto_voz(e, cuando), porque=H.explicar(e, DEM, s))
+
+
+def _armar(modo, fecha, d):
+    Y, G, times = d["Y"], d["G"], d["times"]; N = H.noches(times); hoy = ahora_lima().date()
+    if modo == "caso":
+        claves = [n for n in N if str(n) == fecha] or list(N)[:1]
+        nombre = lambda n: f"Noche del {H.DIAS[n.weekday()]} {n.day} de {MESES[n.month - 1]} de {n.year}"
+    else:
+        claves = [n for n in N if -1 <= (n - hoy).days <= 1]
+        nombre = lambda n: {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche"}[(n - hoy).days]
+    out = []
+    for n in claves:
+        idx = N[n]; cuando = nombre(n)
+        T = Y[idx, ..., 1] - 273.15 - SESGO[None]; Tg = G[idx, ..., 1] - 273.15
+        ev, muni = {}, {}
+        for p, f in COMBOS:
+            es = [H.evaluar(Y, G, times, idx, s, p, f) for s in SECTORES]
+            ev[f"{p}|{f}"] = [_compacto(e, s, cuando) for e, s in zip(es, SECTORES)]
+            muni[f"{p}|{f}"] = H.mensaje_municipio(sorted(es, key=lambda e: (-round(e["prob"], 3), e["valor_min"])), n)
+        out.append(dict(clave=str(n), nombre=cuando, corta=f"{H.DIAS[n.weekday()]} {n.day}/{n.month}", relativa=(n - hoy).days if modo == "vivo" else None,
+                        horas=[H.hora_12(H.hora_lima(times[q])) for q in idx],
+                        T=[np.round(T[k] * 10).astype(int).ravel().tolist() for k in range(len(idx))],
+                        G=[np.round(Tg[k] * 10).astype(int).ravel().tolist() for k in range(len(idx))],
+                        ev=ev, muni=muni))
+    return dict(modo=modo, fecha=fecha if modo == "caso" else None, noches=out, ahora=ahora_lima().isoformat(timespec="minutes"),
+                gfs_desde=f"{H.hora_lima(times[0]):%d/%m %H:%M}", gfs_hasta=f"{H.hora_lima(times[-1]):%d/%m %H:%M}")
+
+
+def datos(modo, fecha):
+    """Respuesta de /api/datos (bytes JSON). En vivo se refresca cada 3 horas; el caso real no cambia."""
+    from pronostico import obtener
+    modo = "caso" if modo == "caso" else "vivo"; fecha = (fecha or CASO_REAL) if modo == "caso" else None
+    with _candado:
+        c = _cache.get((modo, fecha))
+        if c and (modo == "caso" or time.time() - c[0] < 3 * 3600): return c[1]
+        t0 = time.time(); d = obtener(modelo(), fecha=fecha)
+        cuerpo = json.dumps(_armar(modo, fecha, d), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        _cache[(modo, fecha)] = (time.time(), cuerpo, d)
+        print(f"Pronóstico listo ({modo}{' ' + fecha if fecha else ''}) en {time.time() - t0:.0f} s", flush=True)
+        return cuerpo
+
+
+def guardar_reporte(r):
+    modo = "caso" if r.get("modo") == "caso" else "vivo"; fecha = (r.get("fecha") or CASO_REAL) if modo == "caso" else None
+    datos(modo, fecha); d = _cache[(modo, fecha)][2]
+    N = {str(n): ix for n, ix in H.noches(d["times"]).items()}; s = SECTORES[int(r["sector"])]
+    e = H.evaluar(d["Y"], d["G"], d["times"], N[r["noche"]], s, r["perfil"], r["fase"])
+    hubo = "sí" if r.get("hubo") == "sí" else "no"; dano = r.get("dano") if r.get("dano") in ("ninguno", "leve", "fuerte") else "ninguno"
+    H.guardar_reporte(e, r["noche"], hubo, dano, str(r.get("comentario", ""))[:200])
+
+
+class Manejador(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a): pass
+
+    def _enviar(self, cuerpo, tipo="application/json; charset=utf-8", codigo=200):
+        if len(cuerpo) > 2000 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            cuerpo = gzip.compress(cuerpo, 5); comprimido = True
+        else:
+            comprimido = False
+        self.send_response(codigo); self.send_header("Content-Type", tipo); self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "no-store")
+        if comprimido: self.send_header("Content-Encoding", "gzip")
+        self.end_headers(); self.wfile.write(cuerpo)
+
+    def _json(self, obj, codigo=200):
+        self._enviar(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), codigo=codigo)
+
+    def do_GET(self):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            if u.path == "/api/malla": return self._json(malla())
+            if u.path == "/api/datos": return self._enviar(datos(q.get("modo"), q.get("fecha")))
+            if u.path == "/api/reportes":
+                return self._json([r for r in H.leer_reportes() if not q.get("noche") or r["noche"] == q["noche"]])
+            ruta = (WEB / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))).resolve()
+            if WEB.resolve() not in ruta.parents or not ruta.is_file(): return self._json(dict(error="no existe"), 404)
+            return self._enviar(ruta.read_bytes(), TIPOS.get(ruta.suffix, "application/octet-stream"))
+        except Exception as ex:   # la interfaz muestra el mensaje en vez de quedarse cargando
+            print("Error:", repr(ex), flush=True)
+            return self._json(dict(error=str(ex)), 500)
+
+    def do_POST(self):
+        try:
+            cuerpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
+            if urlparse(self.path).path == "/api/reporte":
+                guardar_reporte(cuerpo); return self._json(dict(ok=True))
+            return self._json(dict(error="no existe"), 404)
+        except Exception as ex:
+            print("Error:", repr(ex), flush=True)
+            return self._json(dict(error=str(ex)), 500)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1"); ap.add_argument("--puerto", type=int, default=8000)
+    ap.add_argument("--sin-navegador", action="store_true")
+    a = ap.parse_args()
+    srv = ThreadingHTTPServer((a.host, a.puerto), Manejador)
+    url = f"http://localhost:{a.puerto}"
+    print(f"Qasa está en {url}  (Ctrl+C para cerrar)", flush=True)
+    threading.Thread(target=lambda: datos("vivo", None), daemon=True).start()   # deja listo el pronóstico de hoy
+    if not a.sin_navegador: threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    try: srv.serve_forever()
+    except KeyboardInterrupt: print("\nCerrado.")
+
+
+if __name__ == "__main__":
+    main()

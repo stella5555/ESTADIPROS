@@ -40,7 +40,8 @@ En fechas que el modelo no vio (16 al 30 de junio de 2024, celdas sobre 3,000 m)
 
 ## 4. ¿Por qué tu producto es diferente a algo usual?
 
-- **No muestra un mapa: entrega una decisión.** Cada mensaje termina en una acción y una hora, en español y en quechua ancashino, listo para enviar por WhatsApp.
+- **Entrega una decisión, no un mapa.** Cada aviso termina en una acción y una hora, se puede escuchar en voz alta y sale listo para WhatsApp, en español y en quechua ancashino.
+- **El relieve es el modelo.** La pantalla muestra en 3D las celdas de 3 km del modelo y cómo avanza el frío durante la noche. Un botón cambia al pronóstico global solo, para ver la diferencia en el mismo lugar.
 - **Habla del sector del usuario, no de la región.** La noche del 28 de julio de 2024 el GFS solo daba helada en 19 de 32 pueblos de la zona. Nuestro modelo separó la puna (Carpa, a 4,550 m: −1.7 °C) del fondo del valle (Caraz: 9.9 °C).
 - **Conecta a dos usuarios.** Los reportes "¿hubo helada?" del agricultor le llegan al municipio y sirven para ajustar el margen de la alerta.
 - **Dice cuánto se equivoca.** Muestra la probabilidad de daño, la comparación con el GFS solo y su historial de aciertos.
@@ -51,7 +52,7 @@ En fechas que el modelo no vio (16 al 30 de junio de 2024, celdas sobre 3,000 m)
 1. `app/gfs_forecast.py` baja el GFS actual de Open-Meteo (grilla de 17×13, las próximas 48 horas). Se guarda en caché y se refresca cada 3 horas.
 2. `app/modelo_final.py` carga **el mismo modelo de la submission de Kaggle** (las mismas redes, los mismos ridges y los mismos pesos de mezcla) y produce mapas de 3 km de RH, T, U y V para cada hora. Lo comprobamos: con el GFS archivado de julio de 2024, la app devuelve la misma predicción que nuestra submission (diferencia máxima de 0.0001).
 3. `app/heladas.py` toma la celda de 3 km de cada sector, calcula la mínima de la noche y la compara con el umbral del cultivo y su etapa (FAO, tabla 4.5) o de las crías (sensación térmica). Con el error del modelo medido en validación calcula la probabilidad de daño y el semáforo.
-4. `app/app.py` (Streamlit) muestra la vista del agricultor (semáforo, acción con hora, mensaje para WhatsApp, reporte) y la vista del municipio (orden de despacho, mapa y reportes).
+4. `app/servidor.py` y `app/web/` muestran el relieve de 3 km en 3D con la helada de la noche encima. La vista del agricultor da la orden con hora, los pasos, el aviso en voz alta, el mensaje para WhatsApp y el reporte. La vista del municipio da el orden de despacho y los reportes del campo.
 
 Hay dos modos: **en vivo**, con el GFS de hoy, y **caso real**, con una noche fría de julio de 2024. Alrededor del modelo solo agregamos reglas simples y plantillas fijas de mensajes; no usamos otros modelos ni otras fuentes de datos.
 

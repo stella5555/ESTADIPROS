@@ -183,6 +183,48 @@ def mensaje(e, idioma="es"):
                             viento=round(e["viento_kmh"]), accion=accion).replace("m..", "m.")
 
 
+# Titular corto, pasos y texto para leer en voz alta: lo que ve y escucha el agricultor en la pantalla principal.
+TITULARES = {
+    ("cultivo", "rojo"): ("Helada en tu chacra", "Protege tu {cultivo} antes de las {hora_limite}"),
+    ("cultivo", "ambar"): ("Puede helar en tu chacra", "Ten lista la paja o la manta antes de las {hora_limite}"),
+    ("cultivo", "verde"): ("Sin helada en tu chacra", "Tu {cultivo} no necesita protección"),
+    ("ganado", "rojo"): ("Frío peligroso para tus crías", "Guárdalas en el cobertizo antes de las {hora_limite}"),
+    ("ganado", "ambar"): ("El frío puede afectar a tus crías", "Acércalas al cobertizo antes de las {hora_limite}"),
+    ("ganado", "verde"): ("Sin frío peligroso para tus crías", "Pueden pasar la noche donde están"),
+}
+PASOS = {
+    ("cultivo", "rojo"): [("💧", "Riega la chacra por la tarde"), ("🌾", "Cubre los surcos con paja o manta")],
+    ("cultivo", "ambar"): [("🌾", "Ten lista la paja o la manta"), ("🕕", "Vuelve a mirar la alerta a las 6 p. m.")],
+    ("ganado", "rojo"): [("🏠", "Guarda las crías en el cobertizo"), ("🌾", "Ponles cama seca"), ("💨", "Tapa las corrientes de aire")],
+    ("ganado", "ambar"): [("🏠", "Acerca las crías al cobertizo"), ("🌾", "Ten lista la cama seca")],
+}
+
+
+def titular(e):
+    """(título, orden) en pocas palabras, para la tarjeta principal."""
+    p = PERFILES[e["perfil"]]; t, o = TITULARES[(p["tipo"], e["color"])]
+    return t, o.format(cultivo=p["nombre"].lower(), hora_limite=hora_12(e["limite"]))
+
+
+def _hora_voz(dt):
+    h = dt.hour % 12 or 12
+    return f"{h} de la {'mañana' if dt.hour < 12 else 'tarde' if dt.hour < 19 else 'noche'}"
+
+
+def _num_voz(x):
+    return ("menos " if x < -0.05 else "") + f"{abs(x):.1f}".replace(".", " coma ").replace(" coma 0", "")
+
+
+def texto_voz(e, cuando="Esta noche"):
+    """El aviso completo en frases cortas, sin símbolos, para que el navegador lo lea en voz alta."""
+    p = PERFILES[e["perfil"]]; t, o = titular(e)
+    o = o.replace(hora_12(e["limite"]), _hora_voz(e["limite"]))
+    dato = (f"La sensación de frío llegará a {_num_voz(e['st_min'])} grados" if p["variable"] == "sensacion"
+            else f"La temperatura bajará hasta {_num_voz(e['tmin'])} grados")
+    pasos = " ".join(txt.replace("6 p. m.", "6 de la tarde") + "." for _, txt in PASOS.get((p["tipo"], e["color"]), []))
+    return f"{e['sector']}. {cuando}: {t.lower()}. {o}. {dato}, cerca de las {_hora_voz(e['hora_min'])}. {pasos}".strip()
+
+
 def mensaje_municipio(rank, fecha):
     rojos = [e for e in rank if e["color"] == "rojo"]; ambar = [e for e in rank if e["color"] == "ambar"]
     txt = f"QASA · Defensa Civil · noche del {DIAS[fecha.weekday()]} {fecha.day}/{fecha.month}\n"

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1026">
+<title>Qasa · Escudo contra Heladas</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>❄️</text></svg>">
+<link rel="stylesheet" href="qasa.css">
+</head>
+<body>
+<canvas id="escena" aria-label="Relieve de la Cordillera Blanca en 3D con la helada de la noche"></canvas>
+
+<header class="barra">
+  <div class="marca"><span class="copo">❄</span><b>Qasa</b><small>Escudo contra heladas</small></div>
+  <div class="segmento" id="vista" role="tablist">
+    <button data-v="chacra" class="on" role="tab">Mi chacra</button>
+    <button data-v="muni" role="tab">Municipio</button>
+  </div>
+  <button id="btnDatos" class="pildora" title="Cambiar entre el pronóstico de hoy y una noche real de helada"></button>
+  <button id="btnInfo" class="redondo" title="Cómo funciona" aria-label="Cómo funciona">?</button>
+</header>
+
+<main id="panel" class="panel" aria-live="polite"></main>
+
+<section id="tiempo" class="tiempo oculto">
+  <button id="btnPlay" class="play" aria-label="Ver cómo avanza la noche">▶</button>
+  <div class="reloj"><b id="relojHora">–</b><span id="relojDato"></span></div>
+  <input id="deslizador" type="range" min="0" max="13" step="1" value="0" aria-label="Hora de la noche">
+  <div class="segmento chico" id="fuente">
+    <button data-f="qasa" class="on" title="Nuestro modelo, celdas de 3 km">Qasa · 3 km</button>
+    <button data-f="gfs" title="El pronóstico global solo, celdas de 27 km">Global · 27 km</button>
+  </div>
+</section>
+
+<div id="leyenda" class="leyenda oculto"><i class="hielo"></i>bajo 0 °C <i class="frio"></i>0 a 3 °C <span class="gesto">· arrastra para girar</span></div>
+
+<div id="cargando" class="cargando"><div class="aro"></div><p id="cargandoTxt">Leyendo el pronóstico de esta noche…</p></div>
+<div id="modal" class="modal oculto" role="dialog" aria-modal="true"><div class="hoja" id="hoja"></div></div>
+<div id="aviso" class="aviso oculto" role="status"></div>
+
+<script src="qasa.js"></script>
+</body>
+</html>

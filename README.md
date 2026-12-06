@@ -6,6 +6,8 @@ Qasa ("helada" en quechua) le dice al agricultor o ganadero de altura de Áncash
 
 Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóstico global GFS (celdas de 27 km) en un mapa de 3 km de temperatura, humedad y viento para la Cordillera Blanca.
 
+![Qasa: el relieve de la Cordillera Blanca en 3D con la helada de la noche y la orden para el agricultor](docs/qasa.png)
+
 - **Integrantes:** [PENDIENTE: nombres de los integrantes]
 - **Video pitch:** [PENDIENTE: link]
 - **Reporte del producto:** [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md)
@@ -30,10 +32,10 @@ kaggle competitions download -c hackathon-ia-pucp-2026
 unzip hackathon-ia-pucp-2026.zip -d data/
 
 # 4. Abrir la app
-python -m streamlit run app/app.py
+python app/servidor.py
 ```
 
-La app se abre en `http://localhost:8501`.
+La app se abre sola en `http://localhost:8000`. Para verla también en un celular conectado al mismo wifi, usa `python app/servidor.py --host 0.0.0.0` y abre en el celular `http://<IP de la laptop>:8000`.
 
 - El paso 3 también se puede hacer a mano: baja los archivos desde la pestaña *Data* de la competencia y déjalos en `data/`. La app usa `static.npz` (el relieve) y `train.npz`.
 - El primer arranque tarda cerca de un minuto, porque la app ajusta las regresiones ridge con `train.npz` y baja el GFS. Las dos cosas quedan en caché y después carga en pocos segundos.
@@ -41,18 +43,18 @@ La app se abre en `http://localhost:8501`.
 
 ## Qué vas a ver
 
-La barra lateral tiene tres vistas:
+Una sola pantalla: el relieve de la Cordillera Blanca en 3D, con la helada de la noche pintada encima, y una tarjeta con la respuesta.
 
 | Vista | Para quién | Qué decide |
 |---|---|---|
-| **Agricultor o ganadero** | Quien cuida papa, maíz o crías de alpaca u ovino | Si protege esta noche y antes de qué hora. Recibe un semáforo, la acción, un mensaje en español y en quechua listo para WhatsApp, y la comparación con el GFS solo |
-| **Municipio o Defensa Civil** | Quien reparte frazadas, kits veterinarios y heno | A qué sectores despacha primero. Ve los sectores ordenados por riesgo, el mapa y los reportes de daño que enviaron los agricultores |
-| **Cómo funciona** | Jurado y curiosos | El flujo de datos, los umbrales con su fuente y cuánto acierta el modelo |
+| **Mi chacra** | Quien cuida papa, maíz o crías de alpaca u ovino | Si protege esta noche y antes de qué hora. Elige su sector (o lo toca en el relieve) y qué protege. Recibe la orden en grande, los pasos, la noche hora por hora, el aviso en voz alta y el mensaje para WhatsApp en español y en quechua |
+| **Municipio** | Quien reparte frazadas, kits veterinarios y heno | A qué sectores manda ayuda primero. Ve los sectores ordenados por riesgo, los reportes "¿heló en tu chacra?" que enviaron los agricultores y el mensaje para las brigadas |
 
-Y dos modos de datos:
-
-- **En vivo:** el GFS de hoy, para las próximas 48 horas.
-- **Caso real:** una noche fría de julio de 2024. En diciembre casi no hiela en la zona, así que este modo muestra la app con alertas de verdad.
+- **El botón ▶** reproduce la noche hora por hora: se ve cómo el frío baja desde la puna.
+- **Qasa · 3 km / Global · 27 km** cambia entre nuestro modelo y el pronóstico global solo, sobre el mismo relieve.
+- **Hoy · en vivo / Noche real** cambia entre el GFS de hoy y la noche del 28 de julio de 2024. En diciembre casi no hiela en la zona, así que la noche real muestra la app con alertas de verdad.
+- **El botón ?** explica cómo funciona, cuánto acierta el modelo y sus límites.
+- El relieve se gira arrastrando y se acerca con la rueda o con dos dedos.
 
 ## Cómo usa el modelo
 
@@ -67,7 +69,7 @@ Capa de decisión                          app/heladas.py
         │   mínima de la noche en el sector, umbral del cultivo y su etapa (FAO),
         │   sensación térmica para las crías, probabilidad de daño y semáforo
         ▼
-App                                       app/app.py (Streamlit)
+App                                       app/servidor.py + app/web/ (HTML y JavaScript, sin librerías)
 ```
 
 - El modelo es **el mismo de la submission de Kaggle**: mismas redes, mismos ridges y mismos pesos de mezcla. Con el GFS de julio de 2024, la app devuelve la misma predicción que la submission (diferencia máxima de 0.0001).
@@ -107,7 +109,8 @@ El historial de experimentos, con el score local y el público de cada uno, est�
 │   ├── modelo_E11.json          ← qué redes y ridges se mezclan, y con qué pesos
 │   └── E{6,7,8,9}full_s{0..4}.pt   ← pesos de las 20 redes
 └── app/
-    ├── app.py                   ← la app (Streamlit)
+    ├── servidor.py              ← servidor local de la app (solo biblioteca estándar de Python)
+    ├── web/                     ← la interfaz: relieve 3D, tarjeta de decisión y vista del municipio
     ├── modelo_final.py          ← carga el modelo de Kaggle
     ├── pronostico.py            ← GFS en vivo o de una fecha pasada, con caché
     ├── heladas.py               ← umbrales, probabilidad, semáforo y mensajes
