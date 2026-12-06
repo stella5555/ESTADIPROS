@@ -152,9 +152,17 @@ function dibujarTerreno() {
 /* Estrellas fijas (se apagan al atardecer y al amanecer). */
 const ESTRELLAS = (() => { let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return Array.from({ length: 150 }, () => [r(), r() * 0.62, 0.4 + r() * 1.1, 0.3 + r() * 0.7]); })();
 
+const CAJAS = [];   /* etiquetas ya dibujadas en este cuadro */
 function etiqueta(g, x, y, txt, color, fuerte) {
   g.font = (fuerte ? '700 13px' : '600 11px') + ' "Segoe UI", system-ui, sans-serif';
-  const w = g.measureText(txt).width + (fuerte ? 18 : 12), h = fuerte ? 24 : 18, bx = limita(x - w / 2, 4, VW - w - 4), by = y - h - (fuerte ? 16 : 10);
+  const w = g.measureText(txt).width + (fuerte ? 18 : 12), h = fuerte ? 24 : 18, bx = limita(x - w / 2, 4, VW - w - 4); let by = y - h - (fuerte ? 16 : 10);
+  const y0 = by;
+  for (let i = 0; i < 6; i++) {   /* que no se encimen: sube lo justo para quedar encima de la que estorba */
+    const c = CAJAS.find(c => bx < c[0] + c[2] && c[0] < bx + w && by < c[1] + c[3] + 1 && c[1] < by + h + 1); if (!c) break;
+    by = c[1] - h - 2;
+  }
+  if (by < y0) { g.strokeStyle = color; g.globalAlpha = 0.7; g.lineWidth = 1; g.beginPath(); g.moveTo(x, by + h); g.lineTo(x, y - 6); g.stroke(); g.globalAlpha = 1; }
+  CAJAS.push([bx, by, w, h]);
   g.fillStyle = 'rgba(8,12,32,0.86)'; g.beginPath(); g.roundRect(bx, by, w, h, h / 2); g.fill();
   g.strokeStyle = color; g.lineWidth = fuerte ? 1.6 : 1; g.stroke();
   g.fillStyle = '#f3f6ff'; g.textBaseline = 'middle'; g.fillText(txt, bx + (fuerte ? 9 : 6), by + h / 2 + 0.5);
@@ -194,6 +202,7 @@ function brujula(g) {
 }
 
 function dibujarSectores(g, ms) {
+  CAJAS.length = 0;
   const n = nocheActual(), evs = n ? n.ev[S.perfil + '|' + S.fase] : null, ss = S.malla.sectores;
   const pts = ss.map((s, k) => { const p = proyectar(s.x, s.y, s.z + 0.6); s.sx = p[0]; s.sy = p[1]; return [p[2], k]; }).sort((a, b) => b[0] - a[0]);
   const top = S.vista === 'muni' && evs ? ordenMuni(evs).filter(k => evs[k].c === 'rojo').slice(0, 5) : [];
