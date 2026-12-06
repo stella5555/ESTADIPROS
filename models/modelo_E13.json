@@ -1,0 +1,203 @@
+{
+ "nombre": "E13 · E11 (20 redes de v6 + ridge RBF + ridge lineal) + modelo dedicado a las 00 UTC",
+ "dir_pesos": ".",
+ "redes": {
+  "red_anom": {
+   "target": "anom",
+   "miembros": [
+    {
+     "pesos": "E9full_s0.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12"
+    },
+    {
+     "pesos": "E9full_s1.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12"
+    },
+    {
+     "pesos": "E9full_s2.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12"
+    },
+    {
+     "pesos": "E9full_s3.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12"
+    },
+    {
+     "pesos": "E9full_s4.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12"
+    },
+    {
+     "pesos": "E7full_s0.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3"
+    },
+    {
+     "pesos": "E7full_s1.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3"
+    },
+    {
+     "pesos": "E7full_s2.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3"
+    },
+    {
+     "pesos": "E7full_s3.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3"
+    },
+    {
+     "pesos": "E7full_s4.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3"
+    },
+    {
+     "pesos": "E8full_s0.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6"
+    },
+    {
+     "pesos": "E8full_s1.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6"
+    },
+    {
+     "pesos": "E8full_s2.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6"
+    },
+    {
+     "pesos": "E8full_s3.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6"
+    },
+    {
+     "pesos": "E8full_s4.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6"
+    },
+    {
+     "pesos": "E6full_s0.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2"
+    },
+    {
+     "pesos": "E6full_s1.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2"
+    },
+    {
+     "pesos": "E6full_s2.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2"
+    },
+    {
+     "pesos": "E6full_s3.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2"
+    },
+    {
+     "pesos": "E6full_s4.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2"
+    }
+   ]
+  }
+ },
+ "ridges": {
+  "offs": [
+   -6,
+   -4,
+   -3,
+   -2,
+   -1,
+   0,
+   1,
+   2,
+   3,
+   4,
+   6
+  ],
+  "filas": [
+   2,
+   15
+  ],
+  "columnas": [
+   1,
+   11
+  ],
+  "hora_x": 30.0,
+  "ancho": 2.0,
+  "piezas": {
+   "rid_rbf": {
+    "objetivo": "anom",
+    "kernel": "rbf",
+    "lambdas": [
+     4.641588833612777e-05,
+     2.1544346900318833e-05,
+     0.0001,
+     0.0001
+    ],
+    "tau": null
+   },
+   "rid_lin": {
+    "objetivo": "anom",
+    "kernel": "lin",
+    "lambdas": [
+     0.00046415888336127773,
+     0.00021544346900318823,
+     0.001,
+     0.001
+    ],
+    "tau": null
+   }
+  }
+ },
+ "pesos": {
+  "red_anom": [
+   0.45,
+   0.3,
+   0.6,
+   0.65
+  ],
+  "rid_rbf": [
+   0.5,
+   0.15,
+   0.4,
+   0.35
+  ],
+  "rid_lin": [
+   0.05,
+   0.55,
+   0.0,
+   0.0
+  ]
+ },
+ "hora0": {
+  "hora_utc": 0,
+  "ancho_rbf": 2.0,
+  "kernel": [
+   "rbf",
+   "lin",
+   "lin",
+   "rbf"
+  ],
+  "lambda_rel": [
+   1e-05,
+   0.0031622776601683794,
+   0.0031622776601683794,
+   0.00031622776601683794
+  ],
+  "peso_redes": [
+   0.15,
+   0.05,
+   0.05,
+   0.05
+  ],
+  "red": "red_anom"
+ }
+}

@@ -8,7 +8,9 @@ ESTADIPROS · El modelo final completo para el producto: el mismo de la submissi
 La submission es una mezcla por variable de varias piezas, y aquí se arma con las mismas piezas y pesos:
   - redes: ensambles de train/e2_train.py (promedio de varias configuraciones y semillas), con objetivo
     "anom" (corrigen la climatología por hora) o "res" (corrigen el GFS interpolado);
-  - ridges: regresiones ridge con kernel de train/e11_ridge.py y train/e12_mezcla.py.
+  - ridges: regresiones ridge con kernel de train/e11_ridge.py y train/e12_mezcla.py;
+  - hora0 (opcional, E13): a las 00 UTC, cuando el WRF arranca desde el GFS, un ridge entrenado solo con esa hora
+    reemplaza la mezcla (train/e13_hora0.py). En las demás horas no cambia nada.
 
 El archivo JSON dice qué piezas hay y cuánto pesa cada una en RH, T, U y V:
 
@@ -16,11 +18,12 @@ El archivo JSON dice qué piezas hay y cuánto pesa cada una en RH, T, U y V:
      "redes":  {"red_anom": {"target": "anom", "miembros": [{"pesos": "E9full_s0.pt", "arch": "res", "offs": "..."}]}},
      "ridges": {"offs": [...], "filas": [2, 15], "columnas": [1, 11], "hora_x": 30.0, "ancho": 2.0,
                 "piezas": {"rid_anom_rbf": {"objetivo": "anom", "kernel": "rbf", "lambdas": [..4..], "tau": 60.0}}},
-     "pesos":  {"red_anom": [..4..], "rid_anom_rbf": [..4..]}}
+     "pesos":  {"red_anom": [..4..], "rid_anom_rbf": [..4..]},
+     "hora0":  {"hora_utc": 0, "ancho_rbf": 2.0, "kernel": [..4..], "lambda_rel": [..4..], "peso_redes": [..4..], "red": "red_anom"}}
 
 Los ridges no tienen pesos como una red: su solución depende de todas las horas del train. Por eso se ajustan
-una vez con data/train.npz (alrededor de 1 minuto) y se guardan en models/ridges_<nombre>.npz. Las siguientes
-veces la app solo lee ese archivo. Es el mismo cálculo de los scripts de train/, con todo el train.
+una vez con data/train.npz (alrededor de 1 minuto) y se guardan en models/ridges_<nombre>.npz (y hora0_<nombre>.npz).
+Las siguientes veces la app solo lee esos archivos. Es el mismo cálculo de los scripts de train/, con todo el train.
 """
 import json
 from pathlib import Path
@@ -122,6 +125,56 @@ class Ridges:
         return out
 
 
+class Hora0:
+    """Pieza de E13: ridge con kernel entrenado solo con una hora UTC (las 00, cuando el WRF arranca desde el GFS).
+    Entrada: el GFS de esa hora (grilla completa). Salida: corrección sobre el GFS interpolado más su sesgo medio."""
+
+    def __init__(self, cfg, cache, grid, data_dir=RAIZ / "data", avisar=print):
+        self.cfg, self.grid = cfg, grid
+        self.hora, self.ancho, self.red = int(cfg["hora_utc"]), float(cfg["ancho_rbf"]), cfg.get("red", "red_anom")
+        self.w = np.asarray(cfg["peso_redes"], np.float64)
+        firma = json.dumps(cfg, sort_keys=True); cache = Path(cache)
+        if cache.exists():
+            z = np.load(cache)
+            if str(z["firma"]) == firma:
+                self.d = {k: z[k] for k in z.files if k != "firma"}
+                return
+        avisar(f"Ajustando el modelo de las {self.hora:02d} UTC con data/train.npz (solo la primera vez, unos segundos)...")
+        self.d = self._ajustar(Path(data_dir))
+        np.savez(cache, firma=firma, **self.d)
+
+    def _ajustar(self, data_dir):
+        """Mismo cálculo que dedicado() de train/e13_hora0.py, con todas las horas del train a esa hora UTC."""
+        if not (data_dir / "train.npz").exists():
+            raise SystemExit(f"No encuentro {data_dir / 'train.npz'}. Baja la data de Kaggle a la carpeta data/ (ver README).")
+        tr = np.load(data_dir / "train.npz"); i = np.where(E2.hour(tr["times"].astype(str)) == self.hora)[0]
+        Xa, Ya = tr["X"][i].astype(np.float64), tr["Y"][i].astype(np.float64)
+        Ga = interp_gfs(Xa, self.grid, torch.float64)
+        mu, sd = Xa.mean((0, 1, 2)), Xa.std((0, 1, 2)); rc = (Ya - Ga).mean(0)
+        Ftr = ((Xa - mu) / sd).reshape(len(Xa), -1); mf = Ftr.mean(0); Ftr = Ftr - mf
+        Res = (Ya - Ga - rc).reshape(len(Xa), -1); G = Ftr @ Ftr.T; sq = np.diag(G).copy()
+        D = sq[:, None] + sq[None] - 2 * G; med = np.median(D)
+        alfa = np.empty(Res.shape, np.float64)
+        for kind in sorted(set(self.cfg["kernel"])):
+            ev, U = np.linalg.eigh(np.exp(-D / (self.ancho * med)) if kind == "rbf" else G); UtY = U.T @ Res
+            for v in range(4):   # kernel y lambda por variable; la variable es el último eje de (70, 35, 4)
+                if self.cfg["kernel"][v] != kind: continue
+                cv = np.arange(v, Res.shape[1], 4)
+                alfa[:, cv] = U @ (UtY[:, cv] / (ev + self.cfg["lambda_rel"][v] * ev.max())[:, None])
+        return dict(Ftr=Ftr, mf=mf, mu=mu, sd=sd, sq=sq, med=np.float64(med), rc=rc, alfa=alfa)
+
+    def predecir(self, X):
+        """X: (H, 17, 13, 4) GFS físico de horas a esa hora UTC. Devuelve (H, 70, 35, 4) físico, fila 0 = sur."""
+        d = self.d; X = np.asarray(X, np.float64)
+        Fq = ((X - d["mu"]) / d["sd"]).reshape(len(X), -1) - d["mf"]; Gq = Fq @ d["Ftr"].T
+        Kq = {"lin": Gq, "rbf": np.exp(-((Fq ** 2).sum(1)[:, None] + d["sq"][None] - 2 * Gq) / (self.ancho * float(d["med"])))}
+        R = np.empty((len(X), d["alfa"].shape[1]))
+        for v in range(4):
+            cv = np.arange(v, R.shape[1], 4); R[:, cv] = Kq[self.cfg["kernel"][v]] @ d["alfa"][:, cv]
+        P = interp_gfs(X, self.grid, torch.float64) + d["rc"] + R.reshape(-1, 70, 35, 4)
+        P[..., 0] = np.clip(P[..., 0], 0, 100); return P
+
+
 class ModeloFinal:
     def __init__(self, config=RAIZ / "models" / "modelo_final.json", data_dir=RAIZ / "data", static_path=None, avisar=print):
         config = Path(config); cfg = json.loads(config.read_text(encoding="utf-8"))
@@ -141,6 +194,10 @@ class ModeloFinal:
         self.ridges = None
         if cfg.get("ridges", {}).get("piezas"):
             self.ridges = Ridges(cfg["ridges"], config.parent / f"ridges_{config.stem}.npz", data_dir, static_path, avisar)
+        self.hora0 = None
+        if cfg.get("hora0"):
+            self.hora0 = Hora0(cfg["hora0"], config.parent / f"hora0_{config.stem}.npz", self.grid, data_dir, avisar)
+            assert self.hora0.red in self.redes, f"hora0 pide la red {self.hora0.red} y no está en la configuración"
         self.pesos = {n: np.asarray(w, np.float64) for n, w in cfg["pesos"].items()}
         piezas = set(self.redes) | set(cfg.get("ridges", {}).get("piezas", {}))
         assert set(self.pesos) <= piezas, f"hay pesos para piezas que no existen: {set(self.pesos) - piezas}"
@@ -161,5 +218,8 @@ class ModeloFinal:
         P = {n: np.mean([m.predecir(X, times)[0] for m in ms], 0).astype(np.float64) for n, ms in self.redes.items()}
         if self.ridges is not None: P.update(self.ridges.predecir(X, times))
         Y = np.stack([sum(w[v] * P[n][..., v] for n, w in self.pesos.items()) for v in range(4)], -1)
+        if self.hora0 is not None:   # E13: a las 00 UTC manda el modelo dedicado, con un poco de las redes
+            i = np.where(E2.hour(times) == self.hora0.hora)[0]
+            if len(i): Y[i] = self.hora0.w * P[self.hora0.red][i] + (1 - self.hora0.w) * self.hora0.predecir(X[i])
         Y[..., 0] = np.clip(Y[..., 0], 0, 100); Y = Y.astype(np.float32)
         return (Y, times, P) if con_piezas else (Y, times)
