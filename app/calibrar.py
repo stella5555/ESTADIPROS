@@ -8,7 +8,7 @@ y la del GFS solo (interpolado) contra el WRF de 3 km. Guarda app/datos/calibrac
 
 Uso:
   python app/calibrar.py --pred data/subs/E12_mezcla_val.npy --modelo "E12"
-    --pred: predicción de la mezcla final en la validación, (360, 70, 35, 4), la que guarda train/e12_mezcla.py
+    --pred: predicción de la mezcla final en la validación, (336, 70, 35, 4), la que guardan train/e11_ridge.py y train/e12_mezcla.py
 """
 import argparse
 import json
