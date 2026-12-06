@@ -7,6 +7,7 @@ Qasa · Escudo contra Heladas · Servidor local de la app.
 Solo usa la biblioteca estándar de Python. Sirve la interfaz (app/web/) y tres rutas de datos:
   /api/malla     relieve de 3 km, sectores y perfiles (inmediato, para dibujar el valle mientras carga el modelo)
   /api/datos     GFS de Open-Meteo -> modelo final de Kaggle -> capa de decisión (app/heladas.py), por noche
+  /api/punto     la misma evaluación para cualquier celda de 3 km (cuando el usuario toca su chacra en el relieve)
   /api/reporte   guarda el reporte "¿heló?" del agricultor · /api/reportes los lista para el municipio
 """
 import argparse
@@ -29,7 +30,7 @@ APP = Path(__file__).resolve().parent
 WEB = APP / "web"
 RAIZ = APP.parent
 CONFIG = Path(os.environ.get("QASA_MODELO", RAIZ / "models" / "modelo_final.json"))
-if not CONFIG.exists(): CONFIG = RAIZ / "models" / "modelo_E11.json"
+if not CONFIG.exists(): CONFIG = RAIZ / "models" / "modelo_E13.json"
 CASO_REAL = "2024-07-28"
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱", "floracion": "🌸", "fructificacion": "🧺",
@@ -122,10 +123,36 @@ def datos(modo, fecha):
         return cuerpo
 
 
-def guardar_reporte(r):
-    modo = "caso" if r.get("modo") == "caso" else "vivo"; fecha = (r.get("fecha") or CASO_REAL) if modo == "caso" else None
+def _crudo(modo, fecha):
+    modo = "caso" if modo == "caso" else "vivo"; fecha = (fecha or CASO_REAL) if modo == "caso" else None
     datos(modo, fecha); d = _cache[(modo, fecha)][2]
-    N = {str(n): ix for n, ix in H.noches(d["times"]).items()}; s = SECTORES[int(r["sector"])]
+    return d, {str(n): ix for n, ix in H.noches(d["times"]).items()}
+
+
+def lugar(fila, columna):
+    """Una celda cualquiera de la malla de 3 km, descrita como un sector: 'cerca de <el sector más próximo>'."""
+    fila = min(max(int(fila), 0), DEM.shape[0] - 1); columna = min(max(int(columna), 0), DEM.shape[1] - 1)
+    c = min(SECTORES, key=lambda s: (s["fila"] - fila) ** 2 + (s["columna"] - columna) ** 2)
+    km = 3 * ((c["fila"] - fila) ** 2 + (c["columna"] - columna) ** 2) ** 0.5
+    nombre = c["sector"] if km < 1.5 else f"A {km:.0f} km de {c['sector']}"
+    return dict(sector=nombre, provincia=c["provincia"], fila=fila, columna=columna, altura_celda_m=int(DEM[fila, columna]),
+                lat=float(STATIC["wrf_lats"][fila]), lon=float(STATIC["wrf_lons"][columna]))
+
+
+def punto(q):
+    """Evaluación de una celda elegida en el relieve, para todos los perfiles y todas las noches del modo."""
+    d, N = _crudo(q.get("modo"), q.get("fecha")); s = lugar(q["fila"], q["columna"]); hoy = ahora_lima().date(); ev = {}
+    for clave, idx in N.items():
+        n = datetime.strptime(clave, "%Y-%m-%d").date()
+        cuando = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche"}.get((n - hoy).days, "Esa noche")
+        ev[clave] = {f"{p}|{f}": _compacto(H.evaluar(d["Y"], d["G"], d["times"], idx, s, p, f), s, cuando) for p, f in COMBOS}
+    return dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"],
+                lat=round(s["lat"], 3), lon=round(s["lon"], 3), ev=ev)
+
+
+def guardar_reporte(r):
+    d, N = _crudo(r.get("modo"), r.get("fecha"))
+    s = lugar(r["fila"], r["columna"]) if r.get("fila") is not None else SECTORES[int(r["sector"])]
     e = H.evaluar(d["Y"], d["G"], d["times"], N[r["noche"]], s, r["perfil"], r["fase"])
     hubo = "sí" if r.get("hubo") == "sí" else "no"; dano = r.get("dano") if r.get("dano") in ("ninguno", "leve", "fuerte") else "ninguno"
     H.guardar_reporte(e, r["noche"], hubo, dano, str(r.get("comentario", ""))[:200])
@@ -154,6 +181,7 @@ class Manejador(BaseHTTPRequestHandler):
         try:
             if u.path == "/api/malla": return self._json(malla())
             if u.path == "/api/datos": return self._enviar(datos(q.get("modo"), q.get("fecha")))
+            if u.path == "/api/punto": return self._json(punto(q))
             if u.path == "/api/reportes":
                 return self._json([r for r in H.leer_reportes() if not q.get("noche") or r["noche"] == q["noche"]])
             ruta = (WEB / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))).resolve()

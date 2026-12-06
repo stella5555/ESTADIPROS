@@ -17,6 +17,7 @@ const S = {
   modo: Q.get('modo') || 'vivo', vista: Q.get('vista') || 'chacra',
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion',
   hora: 0, fuente: Q.get('fuente') || 'qasa', idioma: 'es', jugando: false,
+  punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
 };
 
 /* ------------------------------------------------------------------ relieve 3D */
@@ -163,11 +164,18 @@ function cuadro(ms) {
   requestAnimationFrame(cuadro);
   if (!T3.listo) return;
   if (T3.intro > 0) { T3.intro = Math.max(0, T3.intro - 0.018); T3.az = T3.azFinal + 0.9 * T3.intro * T3.intro; T3.sucio = true; }
-  if (S.jugando) avanzar(ms);
+  if (S.jugando) { avanzar(ms); if (!arrastre) { T3.az += 0.0011; T3.sucio = true; } }
   if (T3.sucio) dibujarTerreno();
   const g = ctx; g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, VW, VH);
   const osc = oscuridad();
   for (const e of ESTRELLAS) { g.globalAlpha = e[3] * (0.25 + 0.75 * osc) * (0.8 + 0.2 * Math.sin(ms / 900 + e[0] * 40)); g.fillStyle = '#fff'; g.beginPath(); g.arc(e[0] * VW, e[1] * VH, e[2], 0, 6.3); g.fill(); }
+  const nn = nocheActual();
+  if (nn) {   /* la luna cruza el cielo durante la noche */
+    const z = zonaLibre(), f = S.hora / (nn.horas.length - 1), lx = z.x0 + (0.1 + 0.8 * f) * (z.x1 - z.x0), ly = z.y0 + 70 - 46 * Math.sin(Math.PI * f);
+    const halo = g.createRadialGradient(lx, ly, 2, lx, ly, 46); halo.addColorStop(0, 'rgba(255,250,225,' + 0.5 * osc + ')'); halo.addColorStop(1, 'rgba(255,250,225,0)');
+    g.globalAlpha = 1; g.fillStyle = halo; g.beginPath(); g.arc(lx, ly, 46, 0, 6.3); g.fill();
+    g.globalAlpha = 0.25 + 0.75 * osc; g.fillStyle = '#fff8dc'; g.beginPath(); g.arc(lx, ly, 11, 0, 6.3); g.fill();
+  }
   g.globalAlpha = 1; g.drawImage(capa, 0, 0, VW, VH);
   dibujarSectores(g, ms); brujula(g);
   if (S.fuente === 'gfs' && S.datos) {
@@ -190,7 +198,7 @@ function dibujarSectores(g, ms) {
   const pts = ss.map((s, k) => { const p = proyectar(s.x, s.y, s.z + 0.6); s.sx = p[0]; s.sy = p[1]; return [p[2], k]; }).sort((a, b) => b[0] - a[0]);
   const top = S.vista === 'muni' && evs ? ordenMuni(evs).filter(k => evs[k].c === 'rojo').slice(0, 5) : [];
   for (const [, k] of pts) {
-    const s = ss[k], e = evs && evs[k], col = e ? COLOR[e.c] : '#dfe6ff', sel = k === S.sector, r = sel ? 7.5 : S.vista === 'muni' ? 5 : 3.6;
+    const s = ss[k], e = evs && evs[k], col = e ? COLOR[e.c] : '#dfe6ff', sel = !S.punto && k === S.sector, r = sel ? 7.5 : S.vista === 'muni' ? 5 : 3.6;
     g.globalAlpha = sel || S.vista === 'muni' ? 1 : 0.8;
     g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(s.sx, s.sy); g.lineTo(s.sx, s.sy + (sel ? 12 : 7)); g.stroke();
     if (sel) {
@@ -201,8 +209,14 @@ function dibujarSectores(g, ms) {
     g.shadowBlur = 0; g.strokeStyle = '#fff'; g.lineWidth = sel ? 2 : 1; g.stroke();
   }
   g.globalAlpha = 1;
-  for (const k of top) if (k !== S.sector) etiqueta(g, ss[k].sx, ss[k].sy, ss[k].nombre, COLOR.rojo, false);
-  const s = ss[S.sector], e = evs && evs[S.sector];
+  for (const k of top) if (S.punto || k !== S.sector) etiqueta(g, ss[k].sx, ss[k].sy, ss[k].nombre, COLOR.rojo, false);
+  const s = lugar(), e = evaluacion();
+  if (S.punto) {   /* la chacra que el usuario tocó en el relieve: un rombo con su color */
+    const p = proyectar(s.x, s.y, s.z + 0.6), col = e ? COLOR[e.c] : '#dfe6ff', pulso = (ms / 1400) % 1; s.sx = p[0]; s.sy = p[1];
+    g.strokeStyle = col; g.globalAlpha = 1 - pulso; g.lineWidth = 2.2; g.beginPath(); g.arc(s.sx, s.sy, 11 + pulso * 16, 0, 6.3); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 16; g.beginPath(); g.moveTo(s.sx, s.sy - 10); g.lineTo(s.sx + 9, s.sy); g.lineTo(s.sx, s.sy + 10); g.lineTo(s.sx - 9, s.sy); g.closePath(); g.fill();
+    g.shadowBlur = 0; g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+  }
   if (e) {
     const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie, h = limita(Math.round(S.hora), 0, serie.length - 1);
     etiqueta(g, s.sx, s.sy, s.nombre + ' · ' + num(serie[h]) + ' °C', COLOR[e.c], true);
@@ -240,21 +254,39 @@ const soltar = ev => {
     let mejor = -1, dm = 26;
     S.malla.sectores.forEach((s, k) => { const d = Math.hypot(s.sx - ev.clientX, s.sy - ev.clientY); if (d < dm) { dm = d; mejor = k; } });
     if (mejor >= 0) elegirSector(mejor);
+    else if (S.vista === 'chacra' && S.datos) { const q = celdaEn(ev.clientX, ev.clientY); if (q) elegirPunto(q[0], q[1]); }
   }
   if (!punteros.size) arrastre = null;
 };
 lienzo.addEventListener('pointerup', soltar); lienzo.addEventListener('pointercancel', soltar);
 lienzo.addEventListener('wheel', ev => { ev.preventDefault(); T3.zoom = limita(T3.zoom * Math.exp(-ev.deltaY * 0.0012), 0.6, 3.5); T3.sucio = true; }, { passive: false });
 
+/* Celda de 3 km que está bajo el dedo: se recorren las celdas de adelante hacia atrás y se toma la primera que contiene el punto. */
+function celdaEn(x, y) {
+  const { nc, nq, px, py } = T3, lado = (ax, ay, bx, by) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  for (let k = nq - 1; k >= 0; k--) {
+    const q = T3.orden[k], i = (q / (nc - 1)) | 0, j = q - i * (nc - 1), a = i * nc + j, b = a + 1, c = a + nc, d = c + 1;
+    const s1 = lado(px[a], py[a], px[b], py[b]), s2 = lado(px[b], py[b], px[d], py[d]), s3 = lado(px[d], py[d], px[c], py[c]), s4 = lado(px[c], py[c], px[a], py[a]);
+    if ((s1 >= 0 && s2 >= 0 && s3 >= 0 && s4 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0 && s4 <= 0)) return [Math.round(T3.qr[q]), Math.round(T3.qc[q])];
+  }
+  return null;
+}
+
 /* ------------------------------------------------------------------ datos */
 const nocheActual = () => S.datos && S.datos.noches[S.noche];
-const evaluacion = () => { const n = nocheActual(); return n ? n.ev[S.perfil + '|' + S.fase][S.sector] : null; };
+const lugar = () => S.punto || S.malla.sectores[S.sector];
+const evaluacion = () => { const n = nocheActual(); if (!n) return null; return S.punto ? S.punto.ev[n.clave][S.perfil + '|' + S.fase] : n.ev[S.perfil + '|' + S.fase][S.sector]; };
 const ordenMuni = evs => evs.map((_, k) => k).sort((a, b) => (evs[b].p - evs[a].p) || (evs[a].v - evs[b].v));
 const perfilActual = () => S.malla.perfiles[S.perfil];
 const faseActual = () => perfilActual().fases.find(f => f.clave === S.fase) || perfilActual().fases[0];
 const fechaCaso = () => { const [a, m, d] = S.malla.caso_real.split('-'); return +d + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1] + ' ' + a; };
 
-function recordar() { try { localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase })); } catch (e) { /* sin almacenamiento */ } }
+function recordar() {
+  try {
+    localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase, costo: S.costo, perdida: S.perdida,
+                                                   punto: S.punto ? [S.punto.fila, S.punto.columna] : null }));
+  } catch (e) { /* sin almacenamiento */ }
+}
 function aviso(txt, ms = 3200) { const a = $('#aviso'); a.textContent = txt; a.classList.remove('oculto'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.add('oculto'), ms); }
 
 async function cargarDatos() {
@@ -266,6 +298,7 @@ async function cargarDatos() {
     if (!r.ok || d.error) throw new Error(d.error || 'sin respuesta');
     if (!d.noches.length) throw new Error('el pronóstico no trae una noche completa');
     S.datos = d; S.noche = Math.max(0, d.noches.findIndex(n => n.relativa === 0));
+    if (S.punto) await traerPunto(S.punto.fila, S.punto.columna);
     c.classList.add('oculto'); $('#tiempo').classList.remove('oculto'); $('#leyenda').classList.remove('oculto');
     alCambiarNoche();
   } catch (e) {
@@ -288,7 +321,7 @@ function ponerHora(h) {
   const n = nocheActual(); if (!n) return;
   S.hora = limita(h, 0, n.horas.length - 1); $('#deslizador').value = Math.round(S.hora);
   const k = Math.round(S.hora), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
-  $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C en ' + S.malla.sectores[S.sector].nombre;
+  $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C · ' + lugar().nombre;
   document.querySelectorAll('.tira button').forEach((b, i) => b.classList.toggle('ahora', i === k));
   const osc = oscuridad(), mez = (a, b) => 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * osc)).join(',') + ')';
   const amanece = S.hora > n.horas.length / 2, st = document.body.style;
@@ -305,11 +338,21 @@ function avanzar(ms) {
   ponerHora(h);
 }
 
-function elegirSector(k) { S.sector = k; recordar(); detenerVoz(); if (nocheActual()) ponerHora(S.jugando ? S.hora : evaluacion().kmin); pintar(); }
+function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) ponerHora(S.jugando ? S.hora : evaluacion().kmin); pintar(); }
+async function traerPunto(fila, columna) {
+  const m = S.malla, r = await fetch(`/api/punto?modo=${S.modo}&fila=${fila}&columna=${columna}`), p = await r.json();
+  if (!r.ok || p.error) throw new Error(p.error || 'sin respuesta');
+  p.x = (p.columna / (m.columnas - 1) - 0.5) * ANCHO; p.y = (p.fila / (m.filas - 1) - 0.5) * LARGO; p.z = m.dem[p.fila * m.columnas + p.columna] / 1000 * EXAG;
+  S.punto = p;
+}
+async function elegirPunto(fila, columna) {
+  try { await traerPunto(fila, columna); } catch (e) { return aviso('No se pudo leer ese punto. Inténtalo otra vez.'); }
+  recordar(); detenerVoz(); ponerHora(S.jugando ? S.hora : evaluacion().kmin); pintar();
+}
 
 /* ------------------------------------------------------------------ panel */
 function fichas(conSector) {
-  const s = S.malla.sectores[S.sector], p = perfilActual(), f = faseActual(), n = S.datos.noches;
+  const s = lugar(), p = perfilActual(), f = faseActual(), n = S.datos.noches;
   let h = '<div class="fichas">';
   if (conSector) h += `<button class="ficha" data-a="sector">📍 <span>${esc(s.nombre)} <small>· ${miles(s.altura)} m</small></span><span class="cambia">▼</span></button>`;
   h += `<button class="ficha" data-a="perfil">${p.emoji} <span>${esc(p.nombre)} <small>· ${esc(f.nombre.replace(/\s*\(.*\)/, ''))}</small></span><span class="cambia">▼</span></button></div>`;
@@ -325,7 +368,7 @@ function cuentaRegresiva(e) {
 }
 
 function pintarChacra() {
-  const n = nocheActual(), e = evaluacion(), p = perfilActual(), f = faseActual(), s = S.malla.sectores[S.sector], ganado = p.tipo === 'ganado';
+  const n = nocheActual(), e = evaluacion(), p = perfilActual(), f = faseActual(), s = lugar(), ganado = p.tipo === 'ganado';
   const icono = e.c === 'rojo' ? (ganado ? '🥶' : '❄️') : e.c === 'ambar' ? '⚠️' : '✅';
   const k = Math.round(S.hora), u = e.umbral;
   const tira = e.serie.map((v, i) => {
@@ -353,6 +396,13 @@ function pintarChacra() {
       <button class="boton" data-a="voz">🔊 Escuchar</button>
       <a class="boton wsp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">💬 WhatsApp</a>
     </div>
+    <details id="cuenta" ${e.c === 'ambar' || Q.get('abrir') === 'cuenta' ? 'open' : ''}><summary>🧮 ¿Me conviene proteger?</summary>
+      <div class="cuentas">
+        <label>Proteger me cuesta<span>S/ <input type="number" id="costo" inputmode="numeric" min="0" step="10" value="${S.costo}"></span></label>
+        <label>Si se daña, pierdo<span>S/ <input type="number" id="perdida" inputmode="numeric" min="0" step="50" value="${S.perdida}"></span></label>
+      </div>
+      <p id="conviene"></p>
+    </details>
     <h2>La noche, hora por hora</h2>
     <div class="tira">${tira}</div><div class="tira-horas">${horas}</div>
     <p class="tira-nota">${esc(nota)}</p>
@@ -384,7 +434,7 @@ function pintarMuni() {
   const cta = c => evs.filter(e => e.c === c).length, conDano = S.reportes.filter(r => r.dano !== 'ninguno').length;
   const filas = ord.map((k, i) => {
     const e = evs[k], s = ss[k], ganado = perfilActual().tipo === 'ganado', nrep = S.reportes.filter(r => r.sector === s.nombre).length;
-    return `<li class="${e.c} ${k === S.sector ? 'sel' : ''}" data-sector="${k}"><span class="n">${i + 1}</span>
+    return `<li class="${e.c} ${!S.punto && k === S.sector ? 'sel' : ''}" data-sector="${k}"><span class="n">${i + 1}</span>
       <span class="nom"><b>${esc(s.nombre)}${nrep ? ' · 📝' + nrep : ''}</b><span>${esc(s.provincia)} · ${miles(s.altura)} m</span></span>
       <span class="val">${num(ganado ? e.st : e.tmin)} °C<span>${e.p} % · ${esc(e.hmin)}</span></span></li>`;
   }).join('');
@@ -402,15 +452,32 @@ function pintarMuni() {
     <h2>A dónde mandar ayuda primero</h2><ol class="lista">${filas}</ol>`;
 }
 
+/* Regla de costo y pérdida: conviene proteger cuando el riesgo supera costo / pérdida. */
+function conviene() {
+  const c = $('#conviene'), e = evaluacion(); if (!c || !e) return;
+  const C = Math.max(0, S.costo), L = Math.max(0, S.perdida), p = e.p / 100, espera = Math.round(p * L);
+  if (!L) { c.textContent = 'Escribe cuánto perderías si la helada daña lo que cuidas.'; return; }
+  const desde = Math.min(100, Math.ceil(100 * C / L));
+  const calma = e.c === 'verde', cuenta = `Con ${e.p} % de riesgo, no proteger te cuesta en promedio S/ ${miles(espera)} y proteger, S/ ${miles(C)}.`;
+  c.innerHTML = espera > C
+    ? (calma ? `<b>Con tus números, igual conviene.</b> El riesgo es bajo, pero perderías mucho. ${cuenta}` : `<b>✅ Sí te conviene.</b> ${cuenta}`)
+    : (calma ? `<b>Hoy no hace falta.</b> ${cuenta}` : `<b>Proteger todo te sale caro.</b> ${cuenta} Protege primero lo más valioso.`);
+  c.innerHTML += ` <span>Con tus números, conviene proteger desde ${desde} % de riesgo. La cuenta supone que proteger evita el daño.</span>`;
+}
+document.addEventListener('input', ev => {
+  if (ev.target.id !== 'costo' && ev.target.id !== 'perdida') return;
+  S[ev.target.id] = Math.max(0, +ev.target.value || 0); recordar(); conviene();
+});
+
 function pintar() {
   if (!S.datos) return;
   const y = $('#panel').scrollTop;
   (S.vista === 'muni' ? pintarMuni : pintarChacra)();
-  $('#panel').scrollTop = y; ponerHoraSinColor();
+  $('#panel').scrollTop = y; ponerHoraSinColor(); conviene();
 }
 function ponerHoraSinColor() {
   const n = nocheActual(), k = Math.round(S.hora), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
-  $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C en ' + S.malla.sectores[S.sector].nombre;
+  $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C · ' + lugar().nombre;
 }
 
 /* ------------------------------------------------------------------ voz */
@@ -435,12 +502,13 @@ function modalSector(filtro = '') {
     const ops = S.malla.sectores.map((s, k) => [s, k]).filter(([s]) => s.provincia === pr && (!f || (s.nombre + ' ' + pr).toLowerCase().includes(f)));
     if (!ops.length) return '';
     return `<div class="grupo">${esc(pr)}</div><div class="opciones">` + ops.map(([s, k]) =>
-      `<button data-sector="${k}" class="${k === S.sector ? 'on' : ''}"><span style="color:${evs ? COLOR[evs[k].c] : '#fff'}">●</span> ${esc(s.nombre)}<small>${miles(s.altura)} m</small></button>`).join('') + '</div>';
+      `<button data-sector="${k}" class="${!S.punto && k === S.sector ? 'on' : ''}"><span style="color:${evs ? COLOR[evs[k].c] : '#fff'}">●</span> ${esc(s.nombre)}<small>${miles(s.altura)} m</small></button>`).join('') + '</div>';
   }).join('');
   if ($('#listaSectores')) { $('#listaSectores').innerHTML = cuerpo || '<p>No hay sectores con ese nombre.</p>'; return; }
-  abrirModal(`<h3>¿Dónde está tu chacra?<button data-cerrar>✕</button></h3>
+  abrirModal(`<h3>${S.bienvenida ? '❄ Hola. ¿Dónde está tu chacra?' : '¿Dónde está tu chacra?'}<button data-cerrar>✕</button></h3>
+    ${S.bienvenida ? '<p style="margin-top:0">Qasa te dice si esta noche hiela ahí y hasta qué hora puedes proteger.</p>' : ''}
     <input type="search" id="buscaSector" placeholder="Escribe tu pueblo o sector" autocomplete="off">
-    <p style="margin:0 0 4px;color:var(--tenue);font-size:.82rem">También puedes tocar un punto en el relieve.</p><div id="listaSectores">${cuerpo}</div>`);
+    <p style="margin:0 0 4px;color:var(--tenue);font-size:.82rem">¿No está en la lista? Cierra esta ventana y toca el lugar exacto en el relieve.</p><div id="listaSectores">${cuerpo}</div>`);
   $('#buscaSector').addEventListener('input', ev => modalSector(ev.target.value));
 }
 
@@ -490,14 +558,18 @@ document.addEventListener('click', async ev => {
   else if (d.noche !== undefined) { S.noche = +d.noche; detenerVoz(); alCambiarNoche(); }
   else if (d.hora !== undefined) { S.jugando = false; $('#btnPlay').textContent = '▶'; ponerHora(+d.hora); }
   else if (d.idioma) { S.idioma = d.idioma; pintar(); const det = [...document.querySelectorAll('#panel details')][0]; if (det) det.open = true; }
-  else if (d.sector !== undefined) { elegirSector(+d.sector); if (b.closest('#modal')) cerrarModal(); }
+  else if (d.sector !== undefined) {
+    const enModal = !!b.closest('#modal'); elegirSector(+d.sector);
+    if (enModal && S.bienvenida) { S.bienvenida = false; modalPerfil(); } else if (enModal) cerrarModal();
+  }
   else if (d.perfil) { S.perfil = d.perfil; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; recordar(); modalPerfil(); ponerHora(evaluacion().kmin); pintar(); }
   else if (d.fase) { S.fase = d.fase; recordar(); modalPerfil(); ponerHora(evaluacion().kmin); pintar(); }
   else if (d.rep) {
     const [hubo, dano] = d.rep.split('|'), n = nocheActual();
     try {
       const r = await fetch('/api/reporte', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modo: S.modo, fecha: S.datos.fecha, noche: n.clave, sector: S.sector, perfil: S.perfil, fase: S.fase, hubo, dano }) });
+        body: JSON.stringify({ modo: S.modo, fecha: S.datos.fecha, noche: n.clave, sector: S.sector, fila: S.punto ? S.punto.fila : null, columna: S.punto ? S.punto.columna : null,
+                               perfil: S.perfil, fase: S.fase, hubo, dano }) });
       if (!r.ok) throw new Error();
       aviso('Gracias. Tu reporte ya lo ve el municipio.'); cargarReportes();
     } catch (e) { aviso('No se pudo enviar el reporte. Inténtalo otra vez.'); }
@@ -512,7 +584,7 @@ $('#btnPlay').addEventListener('click', () => {
 });
 $('#deslizador').addEventListener('input', ev => { S.jugando = false; $('#btnPlay').textContent = '▶'; ponerHora(+ev.target.value); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') cerrarModal(); });
-setInterval(() => { if (S.datos && S.vista === 'chacra' && S.modo === 'vivo' && !S.jugando && $('#modal').classList.contains('oculto') && !document.querySelector('#panel details[open]')) pintar(); }, 60000);
+setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.outerHTML = cuentaRegresiva(e); }, 30000);
 
 /* ------------------------------------------------------------------ arranque */
 (async function iniciar() {
@@ -523,10 +595,14 @@ setInterval(() => { if (S.datos && S.vista === 'chacra' && S.modo === 'vivo' && 
     S.malla = await (await fetch('/api/malla')).json();
   } catch (e) { $('#cargandoTxt').textContent = 'No se pudo conectar con el servidor de Qasa.'; return; }
   const quiere = Q.get('sector') || guardado.sector || 'Carpa';
+  S.bienvenida = !guardado.sector && !Q.has('sector') && !Q.has('quieto') && S.vista === 'chacra';
   S.sector = Math.max(0, S.malla.sectores.findIndex(s => s.nombre.toLowerCase() === quiere.toLowerCase()));
   if (!S.malla.perfiles[S.perfil]) S.perfil = 'papa';
   if (!perfilActual().fases.some(f => f.clave === S.fase)) S.fase = perfilActual().fases[0].clave;
   prepararTerreno(); T3.azFinal = T3.az; T3.intro = Q.has('quieto') ? 0 : 1;
   await cargarDatos();
-  if (Q.get('modal') === 'info') modalInfo(); else if (Q.get('modal') === 'sector') modalSector(); else if (Q.get('modal') === 'perfil') modalPerfil();
+  if (S.datos && Q.has('fila')) await elegirPunto(+Q.get('fila'), +Q.get('columna'));
+  else if (S.datos && guardado.punto && !Q.has('sector')) await elegirPunto(guardado.punto[0], guardado.punto[1]);
+  if (S.bienvenida && S.datos) modalSector();
+  else if (Q.get('modal') === 'info') modalInfo(); else if (Q.get('modal') === 'sector') modalSector(); else if (Q.get('modal') === 'perfil') modalPerfil();
 })();

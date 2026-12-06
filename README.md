@@ -47,9 +47,11 @@ Una sola pantalla: el relieve de la Cordillera Blanca en 3D, con la helada de la
 
 | Vista | Para quién | Qué decide |
 |---|---|---|
-| **Mi chacra** | Quien cuida papa, maíz o crías de alpaca u ovino | Si protege esta noche y antes de qué hora. Elige su sector (o lo toca en el relieve) y qué protege. Recibe la orden en grande, los pasos, la noche hora por hora, el aviso en voz alta y el mensaje para WhatsApp en español y en quechua |
+| **Mi chacra** | Quien cuida papa, maíz o crías de alpaca u ovino | Si protege esta noche y antes de qué hora. Elige su sector, o toca el lugar exacto de su chacra en el relieve, y qué protege. Recibe la orden en grande, los pasos, la noche hora por hora, el aviso en voz alta y el mensaje para WhatsApp en español y en quechua |
 | **Municipio** | Quien reparte frazadas, kits veterinarios y heno | A qué sectores manda ayuda primero. Ve los sectores ordenados por riesgo, los reportes "¿heló en tu chacra?" que enviaron los agricultores y el mensaje para las brigadas |
 
+- **Toca cualquier punto del relieve** y Qasa responde para esa celda de 3 km, aunque no sea un pueblo de la lista.
+- **¿Me conviene proteger?** El agricultor pone cuánto le cuesta proteger y cuánto perdería. Qasa le dice si esta noche le sale a cuenta, con el riesgo de su chacra.
 - **El botón ▶** reproduce la noche hora por hora: se ve cómo el frío baja desde la puna.
 - **Qasa · 3 km / Global · 27 km** cambia entre nuestro modelo y el pronóstico global solo, sobre el mismo relieve.
 - **Hoy · en vivo / Noche real** cambia entre el GFS de hoy y la noche del 28 de julio de 2024. En diciembre casi no hiela en la zona, así que la noche real muestra la app con alertas de verdad.
@@ -62,7 +64,7 @@ Una sola pantalla: el relieve de la Cordillera Blanca en 3D, con la helada de la
 GFS de Open-Meteo (17×13, 27 km)          app/gfs_forecast.py, app/pronostico.py
         │
         ▼
-Modelo de Kaggle (20 redes + 2 ridges)    app/modelo_final.py, pesos en models/
+Modelo de Kaggle (20 redes + 3 ridges)    app/modelo_final.py, pesos en models/
         │   mapa de 3 km: RH, T, U, V por hora
         ▼
 Capa de decisión                          app/heladas.py
@@ -79,9 +81,9 @@ App                                       app/servidor.py + app/web/ (HTML y Jav
 
 | | |
 |---|---|
-| Arquitectura | 20 redes convolucionales (3 variantes residuales y 1 U-Net, 5 semillas cada una) + 2 regresiones ridge con kernel, mezcladas con un peso por variable |
-| Score público en Kaggle | 0.48975 |
-| Score en nuestra validación (16 al 30 de junio de 2024) | 0.3925 |
+| Arquitectura | 20 redes convolucionales (3 variantes residuales y 1 U-Net, 5 semillas cada una) + 2 regresiones ridge con kernel, mezcladas con un peso por variable, + 1 ridge dedicado a las 00 UTC, la hora en que el modelo regional arranca desde el GFS |
+| Score público en Kaggle | [PENDIENTE: score de E13] (la versión anterior, E11, sacó 0.48975) |
+| Score en nuestra validación (16 al 30 de junio de 2024) | 0.3954 (0.4005 en las horas que evalúa Kaggle) |
 | Tamaño | 83 millones de parámetros, 332 MB en 20 archivos |
 
 En la validación, sobre 3,000 m, la mínima de la noche del modelo se equivoca en promedio 0.9 °C; la del GFS solo, 3.3 °C.
@@ -104,9 +106,10 @@ El historial de experimentos, con el score local y el público de cada uno, est�
 │   ├── submission_notebook.ipynb   ← notebook reproducible de la submission
 │   ├── e2_train.py                 ← redes
 │   ├── e11_ridge.py                ← ridges y mezcla
+│   ├── e13_hora0.py                ← modelo dedicado a las 00 UTC
 │   └── starter_notebook.ipynb      ← starter de la plantilla
 ├── models/
-│   ├── modelo_E11.json          ← qué redes y ridges se mezclan, y con qué pesos
+│   ├── modelo_E13.json          ← qué redes y ridges se mezclan, y con qué pesos
 │   └── E{6,7,8,9}full_s{0..4}.pt   ← pesos de las 20 redes
 └── app/
     ├── servidor.py              ← servidor local de la app (solo biblioteca estándar de Python)

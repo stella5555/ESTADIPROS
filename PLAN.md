@@ -40,7 +40,7 @@ Si somos 3, C y D se fusionan. Si somos 2, una persona lleva A+B y la otra C+D.
 |---|---|---|
 | A | Seguir con E4 a E6 (más capacidad, U-Net y contexto temporal). Usar como máximo 10 envíos al día, solo con lo que mejora en validación. | Score público ≥ 0.50 (meta) |
 | B | E7: ensamble de 3 a 5 semillas de la mejor configuración. Mantener el registro al día. | El ensamble supera al modelo individual en validación |
-| C | Producto v1: interfaz en Streamlit con caché del GFS (refresco cada 3 h), mapa de 3 km y **semáforo o mensaje para la decisión**. | Corre en local con `streamlit run` siguiendo el README |
+| C | Producto v1: app web local (`app/servidor.py`) con caché del GFS (refresco cada 3 h), relieve de 3 km y **semáforo o mensaje para la decisión**. | Corre en local con `python app/servidor.py` siguiendo el README |
 | D | Primer borrador de `REPORTE_PRODUCTO.md` y del README, y guion del video (ver estructura abajo). Buscar **un caso real donde el GFS falla y nuestro modelo acierta**, con datos de validación, para el pitch. | Guion listo; caso elegido con su imagen |
 | Todos | **23:59: cierran las inscripciones.** D confirma que todo está hecho. | — |
 
