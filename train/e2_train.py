@@ -66,6 +66,8 @@ def main():
     ap.add_argument('--wd', type=float, default=1e-4); ap.add_argument('--drop', type=float, default=0.0)
     ap.add_argument('--stop', type=int, default=0)   # corta en esta época manteniendo el calendario de --epochs (para --full)
     ap.add_argument('--noise', type=float, default=0.0)   # ruido gaussiano en la entrada GFS normalizada (regularización)
+    ap.add_argument('--target', default='anom', choices=['anom', 'res'])   # anom = anomalía de la climatología por hora · res = corrección del GFS interpolado
+    ap.add_argument('--trn_end', default='')   # p. ej. 2024051600: entrena solo con horas anteriores (validación a 1 mes de distancia, como julio)
     a = ap.parse_args()
     global OFFS
     OFFS = [int(v) for v in a.offs.split(',')]
@@ -82,11 +84,11 @@ def main():
     tr = np.load(os.path.join(DATA, 'train.npz')); st = np.load(os.path.join(DATA, 'static.npz'))
     Xtr, Ytr, ttr = tr['X'], tr['Y'], tr['times'].astype(str); Xte = te['X']
     val = ttr >= '2024061600'; trn = np.ones_like(val) if a.full else ~val
+    if a.trn_end: trn = trn & (ttr < a.trn_end)
     htr, hte = hour(ttr), hour(tte)
     Wtr, Wte = windows(ttr), windows(tte)
 
     clim = np.stack([Ytr[trn][htr[trn] == k].mean(0) for k in range(24)]).astype(np.float32)
-    asd = (Ytr[trn] - clim[htr[trn]]).std((0, 1, 2)).astype(np.float32)
     mu = Xtr[trn].mean((0, 1, 2)); sd = Xtr[trn].std((0, 1, 2))
     Xtr_n = ((Xtr - mu) / sd).astype(np.float32); Xte_n = ((Xte - mu) / sd).astype(np.float32)
     clim_val = np.stack([Ytr[~val][htr[~val] == k].mean(0) for k in range(24)])
@@ -105,6 +107,22 @@ def main():
     gy = (LAT - glat[0]) / (glat[-1] - glat[0]) * 2 - 1; gx = (LON - glon[0]) / (glon[-1] - glon[0]) * 2 - 1
     GRID = torch.tensor(np.stack([gx, gy], -1)[None], dtype=torch.float32, device=DEV)
     CIN = len(OFFS) * 4 + 2
+
+    # Base que la red corrige: climatología por hora (anom) o GFS interpolado + residuo medio por hora (res).
+    # 'res' sigue al GFS cuando cambia la estación (julio queda fuera del rango del train).
+    def interp(Xs):
+        G = GRID.cpu(); out = []
+        for s in range(0, len(Xs), 256):
+            x = torch.tensor(Xs[s:s + 256], dtype=torch.float32).permute(0, 3, 1, 2)
+            out.append(F.grid_sample(x, G.expand(len(x), -1, -1, -1), align_corners=True).permute(0, 2, 3, 1).numpy())
+        return np.concatenate(out)
+    if a.target == 'res':
+        Gtr, Gte = interp(Xtr), interp(Xte); Dr = Ytr[trn] - Gtr[trn]
+        rc = np.stack([Dr[htr[trn] == k].mean(0) for k in range(24)]).astype(np.float32); del Dr
+        Btr, Bte = (Gtr + rc[htr]).astype(np.float32), (Gte + rc[hte]).astype(np.float32)
+    else:
+        Btr, Bte = clim[htr], clim[hte]
+    asd = (Ytr[trn] - Btr[trn]).std((0, 1, 2)).astype(np.float32)
 
     class RB(nn.Module):
         def __init__(s, c, d=1):
@@ -146,15 +164,15 @@ def main():
                            STAT.expand(B, -1, -1, -1), s.static.expand(B, -1, -1, -1)], 1)
             return s.out(F.gelu(s.dec(s.mix(z)))).permute(0, 2, 3, 1)
 
-    CLIM, ASD = torch.tensor(clim, device=DEV), torch.tensor(asd, device=DEV)
+    ASD = torch.tensor(asd, device=DEV)
     def batch(Xn, W, h, b): return torch.tensor(Xn[W[b]], device=DEV), torch.tensor(h[b], dtype=torch.long, device=DEV)
 
-    def predict(m, Xn, W, h):
+    def predict(m, Xn, W, h, B):
         m.eval(); out = []
         with torch.no_grad():
             for s in range(0, len(W), 64):
                 b = np.arange(s, min(s + 64, len(W))); x, hh = batch(Xn, W, h, b)
-                out.append((CLIM[hh] + m(x, hh.float()) * ASD).cpu().numpy())
+                out.append((torch.tensor(B[b], device=DEV) + m(x, hh.float()) * ASD).cpu().numpy())
         P = np.concatenate(out); P[..., 0] = np.clip(P[..., 0], 0, 100); return P
 
     model = Net(a.width).to(DEV); ema = Net(a.width).to(DEV); ema.load_state_dict(model.state_dict())
@@ -165,7 +183,7 @@ def main():
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=a.wd)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=steps, pct_start=0.1)
     n_ep = a.stop or a.epochs
-    print(f'{name}: arch={a.arch} offs={OFFS} epochs={a.epochs} stop={n_ep} width={a.width} wd={a.wd} drop={a.drop} '
+    print(f'{name}: target={a.target} trn_end={a.trn_end or "-"} arch={a.arch} offs={OFFS} epochs={a.epochs} stop={n_ep} width={a.width} wd={a.wd} drop={a.drop} '
           f'full={a.full} muestras={len(itr)} dev={DEV} params={sum(p.numel() for p in model.parameters())/1e6:.2f}M', flush=True)
     best, best_ep, best_state, step = -9e9, 0, None, 0
     vi = np.where(val)[0]
@@ -173,7 +191,7 @@ def main():
         model.train(); np.random.shuffle(itr); t0 = time.time()
         for s in range(0, len(itr), a.bs):
             b = itr[s:s + a.bs]; x, hh = batch(Xtr_n, Wtr, htr, b)
-            y = (torch.tensor(Ytr[b], device=DEV) - CLIM[hh]) / ASD
+            y = torch.tensor(Ytr[b] - Btr[b], device=DEV) / ASD
             if a.noise: x = x + a.noise * torch.randn_like(x)
             loss = F.mse_loss(model(x, hh.float()), y)
             opt.zero_grad(); loss.backward(); opt.step(); sched.step(); step += 1
@@ -182,7 +200,7 @@ def main():
                 for pe, pm in zip(ema.parameters(), model.parameters()): pe.mul_(d).add_(pm, alpha=1 - d)
         msg = f'época {ep + 1:02d}/{n_ep} · loss {loss.item():.3f} · {time.time() - t0:.0f}s'
         if not a.full:   # early stopping: se guarda el mejor estado del EMA en validación
-            Pv = predict(ema, Xtr_n, Wtr[vi], htr[vi])
+            Pv = predict(ema, Xtr_n, Wtr[vi], htr[vi], Btr[vi])
             rm = np.sqrt(((Pv - Ytr[vi]) ** 2).mean((0, 1, 2))); sc = 1 - (rm / clim_rmse_val).mean()
             if sc > best:
                 best, best_ep, best_state = sc, ep + 1, {k: v.clone() for k, v in ema.state_dict().items()}
@@ -194,62 +212,38 @@ def main():
         print(f'{name} MEJOR score val (EMA): {best:.4f} en la época {best_ep}', flush=True)
         import json
         json.dump({'score': float(best), 'epoch': best_ep}, open(os.path.join(SUBS, f'{name}_best.json'), 'w'))
-    P = predict(ema, Xte_n, Wte, hte)
+    P = predict(ema, Xte_n, Wte, hte, Bte)
     np.save(os.path.join(SUBS, f'{name}_test.npy'), P.astype(np.float32))
     torch.save({k: v.cpu() for k, v in ema.state_dict().items()}, os.path.join(SUBS, f'{name}.pt'))
     write_sub(P, tte, name)
 
 
 def kaggle_plan():
-    """Plan v6 en Kaggle (sin argumentos):
-    1) cada configuración se entrena con validación y early stopping (guarda su predicción de validación);
-    2) se elige el ensamble con selección hacia adelante sobre la validación (solo se agrega lo que sube el score);
-    3) cada configuración elegida se reentrena con todo el train, cortada en su mejor época, con 5 semillas;
-    4) FINAL_ensemble.csv promedia todas esas corridas."""
+    """Plan v7 en Kaggle (sin argumentos). Pregunta: ¿corregir el GFS (res) generaliza mejor a julio que la anomalía (anom)?
+    1) validación a 1 mes de distancia (train hasta el 15 de mayo, val del 16 al 30 de junio) para anom y res;
+    2) validación normal para res (la de anom ya está en v6), que da la mejor época;
+    3) res con todo el train, 3 semillas, cortado en su mejor época.
+    La mezcla final con el ridge se elige en local con las dos validaciones (train/e11_ridge.py)."""
     import subprocess, sys, json
     run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
     E = '30'; REG = ('--wd', '0.05', '--drop', '0.1')
     LONG = '--offs=-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12'
-    cfg = {'E2': ('--arch', 'res'),                                    # referencia (0.3441)
-           'E5': ('--arch', 'res', '--width', '96'),                   # más ancho
-           'E6': ('--arch', 'unet', '--lr', '4e-4'),                   # U-Net con lr menor
-           'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),         # ±3 h
-           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),   # ±6 h
-           'E9': ('--arch', 'res', LONG),                              # contexto largo ±12 h (memoria del WRF)
-           'E10': ('--arch', 'res', '--noise', '0.1')}                 # ruido en la entrada
-    res = {}
+    cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
+           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),
+           'E9': ('--arch', 'res', LONG),
+           'E6': ('--arch', 'unet', '--lr', '4e-4')}
     for k, c in cfg.items():
-        run('--epochs', E, *c, *REG, '--name', f'{k}val_s0')
-        try: res[k] = json.load(open(os.path.join(SUBS, f'{k}val_s0_best.json')))
-        except Exception as e: print('falló', k, e, flush=True)
-    print('RESUMEN VALIDACION:', {k: round(v['score'], 4) for k, v in res.items()}, flush=True)
-
-    tr = np.load(os.path.join(DATA, 'train.npz')); Y = tr['Y']; t = tr['times'].astype(str); h = hour(t)
-    val = t >= '2024061600'; Yv = Y[val]
-    climv = np.stack([Y[~val][h[~val] == k].mean(0) for k in range(24)])
-    cr = np.sqrt(((climv[h[val]] - Yv) ** 2).mean((0, 1, 2)))
-    score = lambda P: float(1 - (np.sqrt(((P - Yv) ** 2).mean((0, 1, 2))) / cr).mean())
-    preds = {k: np.load(os.path.join(SUBS, f'{k}val_s0_val.npy')) for k in res
-             if os.path.exists(os.path.join(SUBS, f'{k}val_s0_val.npy'))}
-    sel, cur = [], -9.0
-    while len(sel) < 4:
-        cands = [(score(np.mean([preds[j] for j in sel + [k]], 0)), k) for k in preds if k not in sel]
-        if not cands: break
-        sc, k = max(cands)
-        if sc <= cur + 1e-4: break
-        sel.append(k); cur = sc
-        print(f'ENSAMBLE VAL {sel}: {sc:.4f}', flush=True)
-    json.dump({'val': {k: v for k, v in res.items()}, 'seleccion': sel, 'score_ensamble_val': cur},
-              open(os.path.join(SUBS, 'resumen_v6.json'), 'w'), indent=1)
-
-    names = []
-    for k in sel:
-        for s in range(5):
-            run('--epochs', E, '--stop', str(res[k]['epoch']), *cfg[k], *REG, '--full', '--seed', str(s), '--name', f'{k}full_s{s}')
-            names.append(f'{k}full_s{s}')
-        run('--ensemble', *[f'{k}full_s{s}' for s in range(5)], '--name', f'{k}_ensemble')
-    run('--ensemble', *names, '--name', 'FINAL_ensemble')
-    print('LISTO', sel, round(cur, 4), flush=True)
+        for tg in ('anom', 'res'):
+            run('--epochs', E, *c, *REG, '--target', tg, '--trn_end', '2024051600', '--name', f'{k}{tg}gap_s0')
+        run('--epochs', E, *c, *REG, '--target', 'res', '--name', f'{k}resval_s0')
+    res = {os.path.basename(f)[:-10]: json.load(open(f)) for f in sorted(glob.glob(os.path.join(SUBS, '*_best.json')))}
+    print('RESUMEN v7:', {k: (round(v['score'], 4), v['epoch']) for k, v in res.items()}, flush=True)
+    json.dump(res, open(os.path.join(SUBS, 'resumen_v7.json'), 'w'), indent=1)
+    for k, c in cfg.items():
+        ep = res.get(f'{k}resval_s0', {}).get('epoch', 16)
+        for s in range(3):
+            run('--epochs', E, '--stop', str(ep), *c, *REG, '--target', 'res', '--full', '--seed', str(s), '--name', f'{k}resfull_s{s}')
+    print('LISTO', flush=True)
 
 
 if __name__ == '__main__':
