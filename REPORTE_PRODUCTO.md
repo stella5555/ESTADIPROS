@@ -22,7 +22,7 @@ La mezcla final promedia las redes y los ridges con un peso distinto para cada v
 |---|---|
 | Arquitectura | Ensamble de 20 CNN (3 variantes residuales y 1 U-Net, 5 semillas cada una) + 2 ridges con kernel (RBF y lineal), mezclados por variable, + 1 ridge dedicado a las 00 UTC |
 | Parámetros / tamaño de los pesos | 83 millones de parámetros en total · 332 MB (cada archivo pesa menos de 50 MB) |
-| Score en el leaderboard público | [PENDIENTE: score de E13] (la versión anterior, E11, sacó 0.48975) |
+| Score en el leaderboard público | 0.49826 (E13; la versión anterior, E11, sacó 0.48975) |
 | Score en tu validación local | 0.3954 (E13). La validación local es más exigente que el leaderboard: el starter saca 0.338 en local y 0.428 en público |
 | Tiempo de inferencia (24 horas de pronóstico) y hardware | 7.4 segundos en la CPU de una laptop (8 hilos, sin GPU) |
 

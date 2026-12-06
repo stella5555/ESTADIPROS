@@ -82,7 +82,7 @@ App                                       app/servidor.py + app/web/ (HTML y Jav
 | | |
 |---|---|
 | Arquitectura | 20 redes convolucionales (3 variantes residuales y 1 U-Net, 5 semillas cada una) + 2 regresiones ridge con kernel, mezcladas con un peso por variable, + 1 ridge dedicado a las 00 UTC, la hora en que el modelo regional arranca desde el GFS |
-| Score público en Kaggle | [PENDIENTE: score de E13] (la versión anterior, E11, sacó 0.48975) |
+| Score público en Kaggle | 0.49826 (la versión anterior, E11, sacó 0.48975) |
 | Score en nuestra validación (16 al 30 de junio de 2024) | 0.3954 (0.4005 en las horas que evalúa Kaggle) |
 | Tamaño | 83 millones de parámetros, 332 MB en 20 archivos |
 

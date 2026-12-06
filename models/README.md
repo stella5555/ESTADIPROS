@@ -1,6 +1,6 @@
 # models/
 
-Pesos del modelo de la submission E13. Son los mismos que carga la app.
+Pesos del modelo de la submission E13 (score público 0.49826). Son los mismos que carga la app.
 
 | Archivo | Qué es |
 |---|---|
