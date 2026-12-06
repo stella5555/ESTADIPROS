@@ -8,14 +8,14 @@ Este ejemplo hace un "alerta de heladas" muy simple para las próximas 24 horas:
   2. Lo pasa por `predecir()`, que devuelve mapas de 3 km (70x35) de RH, T, U, V.
   3. Marca las zonas donde la temperatura baja de 0 °C y guarda un mapa en salidas/.
 
-IMPORTANTE: `predecir()` trae un MODELO DE RELLENO (interpolación + corrección por
-altura), solo para que el ejemplo corra. NO es un modelo válido para la hackathon.
-Reemplázalo por TU modelo de Kaggle, con los mismos pesos de tu submission final.
+El modelo es el de Kaggle (train/e2_train.py), cargado con app/modelo_e2.py y los mismos pesos
+de la submission. La ventana del GFS se arma igual que en el entrenamiento.
 
 Uso:
     pip install -r requirements.txt
     python app/ejemplo_producto.py
     python app/ejemplo_producto.py --desde 2026-07-01 --hasta 2026-07-02   # fechas pasadas
+    python app/ejemplo_producto.py --pesos models/modelo_final.pt --arch unet --split full
 
 Por defecto lee data/static.npz (se baja de la competencia en Kaggle, pestaña Data)
 y guarda el mapa en app/salidas/.
@@ -27,37 +27,12 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from gfs_forecast import LATS as GFS_LATS, LONS as GFS_LONS, get_gfs_forecast, make_windows
+from gfs_forecast import LATS as GFS_LATS, LONS as GFS_LONS, get_gfs_forecast
+from modelo_e2 import ModeloE2
 
 VARS = ["RH", "T", "U", "V"]
 APP = Path(__file__).resolve().parent          # carpeta app/
 RAIZ = APP.parent                                # raíz del repositorio
-
-
-# ---------------------------------------------------------------------------
-# 1. TU MODELO VA AQUÍ
-# ---------------------------------------------------------------------------
-def predecir(Xw, static):
-    """
-    Entrada:
-      Xw     : (N, 3, 17, 13, 4) ventanas [t-2, t-1, t] del GFS, en unidades físicas
-               (RH %, T K, U m/s, V m/s). Fila 0 = norte.
-      static : contenido de static.npz (dem, wrf_lats, wrf_lons, ...)
-    Salida:
-      Y      : (N, 70, 35, 4) mapas a 3 km, mismas unidades. FILA 0 = SUR (como en Kaggle).
-
-    Reemplaza este cuerpo por tu modelo. Ejemplo con PyTorch:
-        modelo = MiRed(); modelo.load_state_dict(torch.load("models/mi_modelo.pt"))
-        Xn = normalizar(Xw)            # igual que en tu entrenamiento
-        Y = desnormalizar(modelo(Xn))  # (N, 70, 35, 4)
-    """
-    # --- MODELO DE RELLENO (no usar en la entrega) ---
-    Xt = Xw[:, -1]                                        # solo la hora t
-    Y = _interpolar_a_wrf(Xt, static["wrf_lats"], static["wrf_lons"])
-    dem = static["dem"].astype(np.float32)
-    dem_suave = _suavizar(dem, k=9)                       # relieve "visto" a baja resolución
-    Y[..., 1] -= 0.0065 * (dem - dem_suave)               # T baja ~6.5 °C por km extra de altura
-    return Y
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +105,11 @@ def main():
     ap.add_argument("--horas", type=int, default=24, help="horas de pronóstico hacia adelante")
     ap.add_argument("--desde", help="fecha pasada YYYY-MM-DD (opcional)")
     ap.add_argument("--hasta", help="fecha pasada YYYY-MM-DD (opcional)")
+    ap.add_argument("--pesos", default=str(RAIZ / "models" / "modelo_final.pt"), help="pesos .pt de e2_train.py")
+    ap.add_argument("--arch", default="res", choices=["res", "unet"])
+    ap.add_argument("--offs", default="-2,-1,0,1,2", help="horas del GFS alrededor de t, como en el entrenamiento")
+    ap.add_argument("--split", default="full", choices=["full", "val"],
+                    help="full: pesos entrenados con --full · val: sin las 2 últimas semanas de junio")
     a = ap.parse_args()
 
     if not os.path.exists(a.static):
@@ -139,9 +119,10 @@ def main():
         X, times = get_gfs_forecast(start_date=a.desde, end_date=a.hasta or a.desde)
     else:
         X, times = get_gfs_forecast(forecast_hours=a.horas, cache_path=str(APP / "gfs_cache.npz"))
-    Xw, times = make_windows(X, times)
-    Y = predecir(Xw, static)
-    assert Y.shape[1:] == (70, 35, 4), f"predecir() debe devolver (N, 70, 35, 4), devolvió {Y.shape}"
+    modelo = ModeloE2(a.pesos, arch=a.arch, offs=a.offs, split=a.split, static_path=a.static)
+    Y, times = modelo.predecir(X, times)
+    assert Y.shape[1:] == (70, 35, 4), f"el modelo debe devolver (N, 70, 35, 4), devolvió {Y.shape}"
+    print(f"GFS: {X.shape} · {times[0]} a {times[-1]} UTC -> modelo -> {Y.shape}")
 
     tmin, hora_min, helada = alerta_heladas(Y, times)
     os.makedirs(APP / "salidas", exist_ok=True)
