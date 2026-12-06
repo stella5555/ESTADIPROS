@@ -69,6 +69,16 @@ def main():
     ap.add_argument('--noise', type=float, default=0.0)   # ruido gaussiano en la entrada GFS normalizada (regularización)
     ap.add_argument('--target', default='anom', choices=['anom', 'res'])   # anom = anomalía de la climatología por hora · res = corrección del GFS interpolado
     ap.add_argument('--trn_end', default='')   # p. ej. 2024051600: entrena solo con horas anteriores (validación a 1 mes de distancia, como julio)
+    # Variantes del plan v9 (apagadas por defecto: sin ellas el modelo es el mismo de E6-E9)
+    ap.add_argument('--hemb', action='store_true')        # la hora UTC entra como un vector aprendido que modula la red (FiLM), además del seno y coseno
+    ap.add_argument('--ph', type=int, default=0)          # canales de un mapa estático aprendido distinto para cada hora UTC
+    ap.add_argument('--mixup', type=float, default=0.0)   # mezcla cada muestra con otra de la misma hora UTC: lambda ~ Beta(mixup, mixup)
+    ap.add_argument('--pseudo', default='')               # nombres (separados por comas) de corridas cuyo promedio da etiquetas para las horas sin Y que se usan al entrenar
+    ap.add_argument('--pw', type=float, default=0.5)      # peso en la pérdida de las horas con etiqueta de --pseudo
+    ap.add_argument('--topo', action='store_true')        # canales viento x relieve (viento del GFS subiendo o cruzando la ladera) y posición topográfica a 3 escalas
+    ap.add_argument('--rec', type=float, default=0.0)     # días: peso exp(-antigüedad / rec) a las horas del train (lo reciente se parece más a julio)
+    ap.add_argument('--k3', type=float, default=1.0)      # peso extra en la pérdida de las horas que evalúa Kaggle (00, 03, ..., 21 UTC)
+    ap.add_argument('--vw', default='')                   # pesos de RH,T,U,V en la pérdida, p. ej. 0.5,0.5,1.5,1.5 (red especialista en viento)
     a = ap.parse_args()
     global OFFS
     OFFS = [int(v) for v in a.offs.split(',')]
@@ -103,6 +113,17 @@ def main():
     stat = np.stack([(dem - dem.mean()) / dem.std(), (slope - slope.mean()) / slope.std(),
                      -dze / np.maximum(g, 1e-9), -dzn / np.maximum(g, 1e-9),
                      (LAT - LAT.mean()) / LAT.std(), (LON - LON.mean()) / LON.std()]).astype(np.float32)
+    DZ = None
+    if a.topo:   # ideas de MicroMet (Liston y Elder, 2006) y de Le Toumelin et al. (2024): el relieve entra ya combinado con el viento
+        dt = torch.tensor(dem, dtype=torch.float32)[None, None]
+        caja = lambda r: F.avg_pool2d(F.pad(dt, (r, r, r, r), mode='replicate'), 2 * r + 1, stride=1)[0, 0].numpy()
+        tpi = [dem - caja(r) for r in (2, 5, 10)]                                    # posición topográfica: cumbre (+) o fondo de valle (-)
+        lap = dem - caja(1)
+        stat = np.concatenate([stat, np.stack([(q - q.mean()) / q.std() for q in tpi + [lap]]).astype(np.float32)])
+        sn, se = np.gradient(caja(2), dy, dx)                                         # pendiente suavizada (unos 15 km)
+        DZ = torch.tensor(np.stack([dze, dzn, se, sn]) * 5, dtype=torch.float32, device=DEV)[None]   # x5: quedan en el orden de 1
+        MUV = torch.tensor(mu[2:4], dtype=torch.float32, device=DEV)[None, :, None, None]; SDV = torch.tensor(sd[2:4], dtype=torch.float32, device=DEV)[None, :, None, None]
+        C0 = OFFS.index(0) * 4
     STAT = torch.tensor(stat, device=DEV)[None]
     glat, glon = st['gfs_lats'], st['gfs_lons']
     gy = (LAT - glat[0]) / (glat[-1] - glat[0]) * 2 - 1; gx = (LON - glon[0]) / (glon[-1] - glon[0]) * 2 - 1
@@ -153,7 +174,10 @@ def main():
             super().__init__()
             s.inp = nn.Conv2d(CIN, 2 * w, 3, padding=1); s.enc = nn.Sequential(*[RB(2 * w) for _ in range(3)])
             s.static = nn.Parameter(torch.zeros(1, 16, 70, 35))
-            s.mix = nn.Conv2d(2 * w + CIN + STAT.shape[1] + 16, w, 1)
+            s.mix = nn.Conv2d(2 * w + CIN + STAT.shape[1] + 16 + a.ph + (4 if a.topo else 0), w, 1)
+            if a.ph: s.ph = nn.Parameter(torch.zeros(24, a.ph, 70, 35))
+            if a.hemb:
+                s.he = nn.Embedding(24, 32); s.film = nn.Linear(32, 2 * w); nn.init.zeros_(s.film.weight); nn.init.zeros_(s.film.bias)
             s.dec = UNet(w) if a.arch == 'unet' else nn.Sequential(*[RB(w, d) for d in (1, 2, 4, 8, 1, 2, 4, 1)])
             s.out = nn.Conv2d(w, 4, 1); nn.init.zeros_(s.out.weight); nn.init.zeros_(s.out.bias)
         def forward(s, x, h):
@@ -161,9 +185,16 @@ def main():
             ang = 2 * np.pi * h / 24
             x = torch.cat([x, torch.stack([torch.sin(ang), torch.cos(ang)], 1)[..., None, None].expand(B, 2, 17, 13)], 1)
             f = s.enc(s.inp(x)); G = GRID.expand(B, -1, -1, -1)
-            z = torch.cat([F.grid_sample(f, G, align_corners=True), F.grid_sample(x, G, align_corners=True),
-                           STAT.expand(B, -1, -1, -1), s.static.expand(B, -1, -1, -1)], 1)
-            return s.out(F.gelu(s.dec(s.mix(z)))).permute(0, 2, 3, 1)
+            xi = F.grid_sample(x, G, align_corners=True); extra = [s.ph[h.long()]] if a.ph else []
+            if a.topo:   # viento del GFS a la hora t (m/s) contra la pendiente: componente que sube la ladera y componente que la cruza
+                uv = xi[:, C0 + 2:C0 + 4] * SDV + MUV; u, v = uv[:, :1], uv[:, 1:]
+                extra.append(torch.cat([u * DZ[:, 0:1] + v * DZ[:, 1:2], u * DZ[:, 1:2] - v * DZ[:, 0:1],
+                                        u * DZ[:, 2:3] + v * DZ[:, 3:4], u * DZ[:, 3:4] - v * DZ[:, 2:3]], 1))
+            z = torch.cat([F.grid_sample(f, G, align_corners=True), xi, STAT.expand(B, -1, -1, -1), s.static.expand(B, -1, -1, -1)] + extra, 1)
+            z = s.mix(z)
+            if a.hemb:
+                g, b = s.film(s.he(h.long())).chunk(2, 1); z = z * (1 + g[..., None, None]) + b[..., None, None]
+            return s.out(F.gelu(s.dec(z))).permute(0, 2, 3, 1)
 
     ASD = torch.tensor(asd, device=DEV)
     def batch(Xn, W, h, b): return torch.tensor(Xn[W[b]], device=DEV), torch.tensor(h[b], dtype=torch.long, device=DEV)
@@ -180,6 +211,24 @@ def main():
     for p in ema.parameters(): p.requires_grad_(False)
     itr = np.where(trn)[0]
     if a.limit: itr = itr[:a.limit]
+    # Datos de ajuste. Con --pseudo se suman horas sin Y (la validación, o el test si --full) con la predicción media de otras corridas como etiqueta.
+    Xfit, Wfit, hfit, Yfit, Bfit, wfit = Xtr_n, Wtr, htr, Ytr, Btr, np.ones(len(ttr), np.float32)
+    if a.pseudo:
+        ps = lambda suf: np.mean([np.load(os.path.join(SUBS, f'{n}_{suf}.npy')).astype(np.float32) for n in a.pseudo.split(',')], 0)
+        if a.full:
+            N0 = len(ttr); extra = N0 + np.arange(len(tte))
+            Xfit = np.concatenate([Xtr_n, Xte_n]); Wfit = np.concatenate([Wtr, Wte + N0]); hfit = np.concatenate([htr, hte])
+            Yfit = np.concatenate([Ytr, ps('test')]); Bfit = np.concatenate([Btr, Bte]); wfit = np.concatenate([wfit, np.full(len(tte), a.pw, np.float32)])
+        else:
+            extra = np.where(val)[0]; Yfit = Ytr.copy(); Yfit[extra] = ps('val'); wfit[extra] = a.pw
+        if a.limit: extra = extra[:a.limit]
+        itr = np.concatenate([itr, extra])
+    if a.rec:
+        ts = pd.to_datetime(ttr, format='%Y%m%d%H'); edad = (ts[trn].max() - ts).total_seconds().values / 86400
+        wr = np.exp(-np.maximum(edad, 0) / a.rec); wfit[:len(ttr)] *= (wr / wr[trn].mean()).astype(np.float32)
+    if a.k3 != 1: wfit = wfit * np.where(hfit % 3 == 0, a.k3, 1.0).astype(np.float32)
+    VW = torch.tensor([float(q) for q in a.vw.split(',')] if a.vw else [1.0] * 4, device=DEV)
+    por_hora = {k: itr[hfit[itr] == k] for k in range(24)}
     steps = a.epochs * int(np.ceil(len(itr) / a.bs))
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=a.wd)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=steps, pct_start=0.1)
@@ -191,10 +240,17 @@ def main():
     for ep in range(n_ep):
         model.train(); np.random.shuffle(itr); t0 = time.time()
         for s in range(0, len(itr), a.bs):
-            b = itr[s:s + a.bs]; x, hh = batch(Xtr_n, Wtr, htr, b)
-            y = torch.tensor(Ytr[b] - Btr[b], device=DEV) / ASD
+            b = itr[s:s + a.bs]; x, hh = batch(Xfit, Wfit, hfit, b)
+            y = torch.tensor(Yfit[b] - Bfit[b], device=DEV) / ASD; wb = torch.tensor(wfit[b], device=DEV)
+            if a.mixup:   # compañera de la misma hora UTC: la corrección es casi lineal en el GFS, así que la mezcla es una muestra creíble
+                b2 = np.array([np.random.choice(por_hora[k]) for k in hfit[b]]); x2, _ = batch(Xfit, Wfit, hfit, b2)
+                y2 = torch.tensor(Yfit[b2] - Bfit[b2], device=DEV) / ASD
+                lam = torch.tensor(np.random.beta(a.mixup, a.mixup, len(b)).astype(np.float32), device=DEV); lam = torch.maximum(lam, 1 - lam)
+                x = lam[:, None, None, None, None] * x + (1 - lam)[:, None, None, None, None] * x2
+                y = lam[:, None, None, None] * y + (1 - lam)[:, None, None, None] * y2
+                wb = lam * wb + (1 - lam) * torch.tensor(wfit[b2], device=DEV)
             if a.noise: x = x + a.noise * torch.randn_like(x)
-            loss = F.mse_loss(model(x, hh.float()), y)
+            loss = (wb[:, None, None, None] * VW * (model(x, hh.float()) - y) ** 2).mean() / wb.mean()
             opt.zero_grad(); loss.backward(); opt.step(); sched.step(); step += 1
             d = min(0.998, (1 + step) / (10 + step))
             with torch.no_grad():
@@ -247,7 +303,36 @@ def kaggle_plan():
     print('LISTO', flush=True)
 
 
+def kaggle_plan_v9():
+    """Plan v9 en Kaggle: variantes de la red E7 (GFS de t-3 a t+3), 2 semillas cada una, en la validación normal.
+    Cada corrida tarda unos 7 minutos. Al final imprime y guarda el score de cada variante (una semilla y el promedio de las dos)."""
+    import subprocess, sys, json
+    run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
+    base = ('--epochs', '30', '--arch', 'res', '--offs=-3,-2,-1,0,1,2,3', '--wd', '0.05', '--drop', '0.1')
+    var = {'base': (), 'hora': ('--hemb', '--ph', '4'), 'mixup': ('--mixup', '0.4'), 'topo': ('--topo',), 'rec': ('--rec', '60'),
+           'k3': ('--k3', '2'), 'viento': ('--vw', '0.5,0.5,1.5,1.5'), 'pseudo': ('--pseudo', 'v9base_s0,v9base_s1', '--pw', '0.5'),
+           'todo': ('--hemb', '--ph', '4', '--topo', '--mixup', '0.4')}
+    for k, c in var.items():
+        for sd in (0, 1): run(*base, *c, '--seed', str(sd), '--name', f'v9{k}_s{sd}')
+    tr = np.load(os.path.join(DATA, 'train.npz')); Y, t = tr['Y'], tr['times'].astype(str); h = hour(t); val = t >= '2024061600'
+    clim = np.stack([Y[~val][h[~val] == k].mean(0) for k in range(24)]); Yv, hv = Y[val], h[val]
+    def sc(P, m): r = np.sqrt(((P[m] - Yv[m]) ** 2).mean((0, 1, 2))) / np.sqrt(((clim[hv][m] - Yv[m]) ** 2).mean((0, 1, 2))); return [round(float(1 - r.mean()), 4)] + [round(float(q), 4) for q in r]
+    k3 = (hv % 3 == 0) & (hv != 0); res = {}
+    for k in var:
+        try:
+            P = [np.load(os.path.join(SUBS, f'v9{k}_s{sd}_val.npy')) for sd in (0, 1)]
+            res[k] = {'s0': sc(P[0], k3), 's1': sc(P[1], k3), 'media_2': sc((P[0] + P[1]) / 2, k3), 'media_2_todas_las_horas': sc((P[0] + P[1]) / 2, hv != 0),
+                      'epocas': [json.load(open(os.path.join(SUBS, f'v9{k}_s{sd}_best.json')))['epoch'] for sd in (0, 1)]}
+            print('RESUMEN v9', k, res[k], flush=True)
+        except Exception as e: print('RESUMEN v9', k, 'falló:', e, flush=True)
+    json.dump(res, open(os.path.join(SUBS, 'resumen_v9.json'), 'w'), indent=1)
+    for f in glob.glob(os.path.join(SUBS, 'v9*.csv')) + glob.glob(os.path.join(SUBS, 'v9*_test.npy')): os.remove(f)   # no hacen falta: solo se comparan las validaciones
+    print('LISTO', flush=True)
+
+
+PLAN = 'v7'   # plan que corre en Kaggle cuando el script se lanza sin argumentos
+
 if __name__ == '__main__':
     import sys
-    if _kag and len(sys.argv) == 1: kaggle_plan()
+    if _kag and len(sys.argv) == 1: kaggle_plan_v9() if PLAN == 'v9' else kaggle_plan()
     else: main()

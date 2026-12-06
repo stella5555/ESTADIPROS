@@ -23,3 +23,4 @@ kaggle.json
 
 # Carpeta del kernel de Kaggle (tiene el usuario de Kaggle en kernel-metadata.json)
 kaggle_e2/
+kaggle_e3/
