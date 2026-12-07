@@ -1,6 +1,6 @@
-/* Qasa · Escudo contra Heladas · interfaz.
-   Sin librerías: el relieve 3D se dibuja en un <canvas> 2D (malla de 3 km del modelo, pintada de atrás hacia adelante).
-   Los datos vienen de app/servidor.py: /api/malla (relieve y sectores) y /api/datos (modelo + capa de decisión). */
+/* Qasa · Escudo contra Heladas · lógica e interacción.
+   Los colores están en tema.css y los dibujos SVG en arte.js.
+   El relieve 3D se dibuja en <canvas> 2D; los datos vienen de app/servidor.py (/api/malla, /api/datos, /api/punto, /api/reporte). */
 'use strict';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -9,6 +9,7 @@ const num = (x, d = 1) => { const t = Math.abs(x).toFixed(d); return (x < 0 && +
 const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const limita = (x, a, b) => Math.max(a, Math.min(b, x));
 const COLOR = { rojo: '#ff5d52', ambar: '#ffb224', verde: '#3fd08a' };
+const ETIQ = { rojo: 'ROJO · protege hoy', ambar: 'ÁMBAR · prepárate', verde: 'VERDE · sin helada' };
 
 const Q = new URLSearchParams(location.search);
 const guardado = (() => { try { return JSON.parse(localStorage.getItem('qasa') || '{}'); } catch (e) { return {}; } })();
@@ -16,8 +17,10 @@ const S = {
   malla: null, datos: null, noche: 0, reportes: [],
   modo: Q.get('modo') || 'vivo', vista: Q.get('vista') || 'chacra',
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion',
-  hora: 0, fuente: Q.get('fuente') || 'qasa', idioma: 'es', jugando: false,
+  hora: 0, fuente: Q.get('fuente') || 'qasa', idioma: Q.get('idioma') || 'es', jugando: false,
+  subtab: Q.get('abrir') || 'noche',
   punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
+  protegidos: guardado.protegidos || {},
 };
 
 /* ------------------------------------------------------------------ relieve 3D */
@@ -76,8 +79,8 @@ function angulos() { T3.ca = Math.cos(T3.az); T3.sa = Math.sin(T3.az); T3.ce = M
 
 /* Zona libre de la pantalla (sin el panel ni la línea de tiempo) y escala para que el valle entre completo. */
 function zonaLibre() {
-  const movil = VW <= 820;
-  return movil ? { x0: 6, x1: VW - 6, y0: 100, y1: VH * 0.46 - 66 } : { x0: 446, x1: VW - 16, y0: 80, y1: VH - 96 };
+  const movil = VW <= 860;
+  return movil ? { x0: 6, x1: VW - 6, y0: 90, y1: VH * 0.36 - 60 } : { x0: 526, x1: VW - 16, y0: 72, y1: VH - 86 };
 }
 function encuadrar() {
   if (!T3.listo) return;
@@ -178,7 +181,7 @@ function cuadro(ms) {
   const osc = oscuridad();
   for (const e of ESTRELLAS) { g.globalAlpha = e[3] * (0.25 + 0.75 * osc) * (0.8 + 0.2 * Math.sin(ms / 900 + e[0] * 40)); g.fillStyle = '#fff'; g.beginPath(); g.arc(e[0] * VW, e[1] * VH, e[2], 0, 6.3); g.fill(); }
   const nn = nocheActual();
-  if (nn) {   /* la luna cruza el cielo durante la noche */
+  if (nn) {   /* la luna cruza el cielo del relieve en sincronía con la de la chacra */
     const z = zonaLibre(), f = S.hora / (nn.horas.length - 1), lx = z.x0 + (0.1 + 0.8 * f) * (z.x1 - z.x0), ly = z.y0 + 70 - 46 * Math.sin(Math.PI * f);
     const halo = g.createRadialGradient(lx, ly, 2, lx, ly, 46); halo.addColorStop(0, 'rgba(255,250,225,' + 0.5 * osc + ')'); halo.addColorStop(1, 'rgba(255,250,225,0)');
     g.globalAlpha = 1; g.fillStyle = halo; g.beginPath(); g.arc(lx, ly, 46, 0, 6.3); g.fill();
@@ -194,7 +197,7 @@ function cuadro(ms) {
 
 /* Brújula: hacia dónde queda el norte con el giro actual. */
 function brujula(g) {
-  const z = zonaLibre(), x = z.x1 - 30, y = z.y0 + (VW <= 820 ? 46 : 54), dx = -T3.sa, dy = -T3.ca * T3.se, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
+  const z = zonaLibre(), x = z.x1 - 30, y = z.y0 + (VW <= 860 ? 46 : 54), dx = -T3.sa, dy = -T3.ca * T3.se, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
   g.fillStyle = 'rgba(8,12,32,0.7)'; g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 18, 0, 6.3); g.fill(); g.stroke();
   g.strokeStyle = g.fillStyle = '#9fe8ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - ux * 9, y - uy * 9); g.lineTo(x + ux * 6, y + uy * 6); g.stroke();
   g.beginPath(); g.moveTo(x + ux * 13, y + uy * 13); g.lineTo(x + ux * 5 - uy * 4.5, y + uy * 5 + ux * 4.5); g.lineTo(x + ux * 5 + uy * 4.5, y + uy * 5 - ux * 4.5); g.closePath(); g.fill();
@@ -220,7 +223,7 @@ function dibujarSectores(g, ms) {
   g.globalAlpha = 1;
   for (const k of top) if (S.punto || k !== S.sector) etiqueta(g, ss[k].sx, ss[k].sy, ss[k].nombre, COLOR.rojo, false);
   const s = lugar(), e = evaluacion();
-  if (S.punto) {   /* la chacra que el usuario tocó en el relieve: un rombo con su color */
+  if (S.punto) {
     const p = proyectar(s.x, s.y, s.z + 0.6), col = e ? COLOR[e.c] : '#dfe6ff', pulso = (ms / 1400) % 1; s.sx = p[0]; s.sy = p[1];
     g.strokeStyle = col; g.globalAlpha = 1 - pulso; g.lineWidth = 2.2; g.beginPath(); g.arc(s.sx, s.sy, 11 + pulso * 16, 0, 6.3); g.stroke(); g.globalAlpha = 1;
     g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 16; g.beginPath(); g.moveTo(s.sx, s.sy - 10); g.lineTo(s.sx + 9, s.sy); g.lineTo(s.sx, s.sy + 10); g.lineTo(s.sx - 9, s.sy); g.closePath(); g.fill();
@@ -239,7 +242,7 @@ function ajustarLienzo() {
 }
 window.addEventListener('resize', ajustarLienzo);
 
-/* Girar con el dedo o el mouse, acercar con la rueda o con dos dedos, tocar un punto para elegir el sector. */
+/* Girar el relieve 3D con el dedo o el mouse, acercar con rueda/pellizco, tocar un punto para elegir sector. */
 const punteros = new Map(); let arrastre = null, pellizco = 0;
 lienzo.addEventListener('pointerdown', ev => {
   lienzo.setPointerCapture(ev.pointerId); punteros.set(ev.pointerId, [ev.clientX, ev.clientY]);
@@ -270,7 +273,6 @@ const soltar = ev => {
 lienzo.addEventListener('pointerup', soltar); lienzo.addEventListener('pointercancel', soltar);
 lienzo.addEventListener('wheel', ev => { ev.preventDefault(); T3.zoom = limita(T3.zoom * Math.exp(-ev.deltaY * 0.0012), 0.6, 3.5); T3.sucio = true; }, { passive: false });
 
-/* Celda de 3 km que está bajo el dedo: se recorren las celdas de adelante hacia atrás y se toma la primera que contiene el punto. */
 function celdaEn(x, y) {
   const { nc, nq, px, py } = T3, lado = (ax, ay, bx, by) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
   for (let k = nq - 1; k >= 0; k--) {
@@ -290,10 +292,17 @@ const perfilActual = () => S.malla.perfiles[S.perfil];
 const faseActual = () => perfilActual().fases.find(f => f.clave === S.fase) || perfilActual().fases[0];
 const fechaCaso = () => { const [a, m, d] = S.malla.caso_real.split('-'); return +d + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1] + ' ' + a; };
 
+function claveProtegido() {
+  const n = nocheActual(); if (!n) return '';
+  const loc = S.punto ? `${S.punto.fila},${S.punto.columna}` : S.malla.sectores[S.sector].nombre;
+  return `${n.clave}|${loc}|${S.perfil}`;
+}
+const estaProtegido = () => !!S.protegidos[claveProtegido()];
+
 function recordar() {
   try {
     localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase, costo: S.costo, perdida: S.perdida,
-                                                   punto: S.punto ? [S.punto.fila, S.punto.columna] : null }));
+                                                   punto: S.punto ? [S.punto.fila, S.punto.columna] : null, protegidos: S.protegidos }));
   } catch (e) { /* sin almacenamiento */ }
 }
 function aviso(txt, ms = 3200) { const a = $('#aviso'); a.textContent = txt; a.classList.remove('oculto'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.add('oculto'), ms); }
@@ -318,8 +327,8 @@ async function cargarDatos() {
 
 function alCambiarNoche() {
   const n = nocheActual(), e = evaluacion();
-  $('#deslizador').max = n.horas.length - 1; ponerHora(Q.has('hora') ? +Q.get('hora') : e.kmin);
-  cargarReportes(); pintar();
+  $('#deslizador').max = n.horas.length - 1; S.hora = limita(Q.has('hora') ? +Q.get('hora') : e.kmin, 0, n.horas.length - 1);
+  cargarReportes(); pintar(); ponerHora(S.hora);
 }
 async function cargarReportes() {
   try { S.reportes = await (await fetch('/api/reportes?noche=' + nocheActual().clave)).json(); } catch (e) { S.reportes = []; }
@@ -337,6 +346,9 @@ function ponerHora(h) {
   st.setProperty('--cielo-a', mez(amanece ? [38, 44, 96] : [44, 30, 84], [7, 10, 28]));
   st.setProperty('--cielo-b', mez(amanece ? [120, 104, 168] : [122, 62, 120], [16, 26, 68]));
   st.setProperty('--cielo-c', mez(amanece ? [240, 170, 130] : [232, 126, 84], [29, 42, 94]));
+  st.setProperty('--escena-cielo-arriba', mez(amanece ? [34, 42, 92] : [42, 26, 76], [8, 14, 40]));
+  st.setProperty('--escena-cielo-abajo', mez(amanece ? [150, 118, 152] : [132, 66, 106], [28, 46, 102]));
+  actualizarChacraHora();
   colorear();
 }
 let ultimo = 0;
@@ -347,7 +359,7 @@ function avanzar(ms) {
   ponerHora(h);
 }
 
-function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) ponerHora(S.jugando ? S.hora : evaluacion().kmin); pintar(); }
+function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); if (nocheActual()) ponerHora(S.hora); }
 async function traerPunto(fila, columna) {
   const m = S.malla, r = await fetch(`/api/punto?modo=${S.modo}&fila=${fila}&columna=${columna}`), p = await r.json();
   if (!r.ok || p.error) throw new Error(p.error || 'sin respuesta');
@@ -356,7 +368,123 @@ async function traerPunto(fila, columna) {
 }
 async function elegirPunto(fila, columna) {
   try { await traerPunto(fila, columna); } catch (e) { return aviso('No se pudo leer ese punto. Inténtalo otra vez.'); }
-  recordar(); detenerVoz(); ponerHora(S.jugando ? S.hora : evaluacion().kmin); pintar();
+  recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); ponerHora(S.hora);
+}
+
+/* ------------------------------------------------------------------ Chacra viva (actualización 60fps sin recrear el SVG) */
+function actualizarChacraHora() {
+  const svg = $('#chacra-svg'), n = nocheActual(), e = evaluacion();
+  if (!svg || !n || !e) return;
+  const H = Math.max(1, n.horas.length - 1), f = limita(S.hora / H, 0, 1), k = Math.round(S.hora);
+  const lx = 48 + 364 * f, ly = 96 - 124 * f * (1 - f);
+  const luna = $('#luna-grupo', svg);
+  if (luna) luna.setAttribute('transform', `translate(${lx.toFixed(1)}, ${ly.toFixed(1)})`);
+
+  const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  const h0 = Math.min(Math.floor(S.hora), serie.length - 1), h1 = Math.min(h0 + 1, serie.length - 1), fr = S.hora - h0;
+  const valorHora = serie[h0] + (serie[h1] - serie[h0]) * fr;
+  const protegido = estaProtegido(), esGanado = perfilActual().tipo === 'ganado';
+  const helando = !esGanado && valorHora <= e.umbral && !protegido;
+
+  const escarcha = $('#capa-escarcha', svg);
+  if (escarcha) escarcha.classList.toggle('helando', helando);
+
+  const chip = $('#chacraChip');
+  if (chip) {
+    chip.classList.toggle('helando', helando);
+    const etiquetaDato = esGanado ? `sensación ${num(valorHora)} °C` : `${num(valorHora)} °C`;
+    chip.textContent = `🌙 ${n.horas[k]} · ${etiquetaDato}` + (helando ? ' · ❄️ Escarcha' : protegido ? ' · 🛡️ Protegida' : '');
+  }
+
+  /* La cría entra al cobertizo cuando hace frío / hay riesgo o cuando proteges las crías. */
+  const cria = $('#cria-grupo', svg), luzCob = $('#cobertizo-luz', svg);
+  const entraCobertizo = (e.c !== 'verde' && valorHora <= e.umbral + 2.0) || (esGanado && protegido) || valorHora <= 1.0;
+  if (cria) cria.setAttribute('transform', entraCobertizo ? 'translate(56, 169) scale(0.84)' : 'translate(86, 174)');
+  if (luzCob) luzCob.setAttribute('opacity', entraCobertizo ? '0.46' : '0.16');
+
+  /* Ráfagas de viento según la velocidad del modelo a esa hora. */
+  const viento = $('#viento-grupo', svg);
+  if (viento && e.vientos) {
+    const vKmh = e.vientos[k] || 0;
+    viento.setAttribute('opacity', limita((vKmh - 8) / 20, 0, 0.85).toFixed(2));
+  }
+
+  /* Estrellas se atenúan al amanecer / atardecer. */
+  const opEst = (0.2 + 0.8 * oscuridad()).toFixed(2);
+  const est = $('#estrellas-escena', svg);
+  if (est) est.setAttribute('opacity', opEst);
+}
+
+function puntoSvg(svg, clientX, clientY) {
+  const r = svg.getBoundingClientRect();
+  return [(clientX - r.left) / r.width * 460, (clientY - r.top) / r.height * 245];
+}
+
+function enlazarEscenaChacra() {
+  const svg = $('#chacra-svg'); if (!svg) return;
+  const luna = $('#luna-grupo', svg), manta = $('#manta-drag', svg);
+
+  if (luna) {
+    let arrastrandoLuna = false;
+    luna.addEventListener('pointerdown', ev => {
+      ev.stopPropagation(); luna.setPointerCapture(ev.pointerId); arrastrandoLuna = true;
+      luna.classList.add('arrastrando'); S.jugando = false; $('#btnPlay').textContent = '▶';
+    });
+    luna.addEventListener('pointermove', ev => {
+      if (!arrastrandoLuna) return;
+      const [sx] = puntoSvg(svg, ev.clientX, ev.clientY), n = nocheActual(); if (!n) return;
+      ponerHora(limita((sx - 48) / 364, 0, 1) * (n.horas.length - 1));
+    });
+    const finLuna = () => { arrastrandoLuna = false; luna.classList.remove('arrastrando'); };
+    luna.addEventListener('pointerup', finLuna); luna.addEventListener('pointercancel', finLuna);
+    luna.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); ponerHora(S.hora + 1); }
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); ponerHora(S.hora - 1); }
+    });
+  }
+
+  if (manta) {
+    let dragManta = null;
+    const zona = $('#zona-drop', svg), zonaTxt = $('#zona-drop-txt', svg);
+    manta.addEventListener('pointerdown', ev => {
+      ev.stopPropagation(); manta.setPointerCapture(ev.pointerId);
+      const [sx, sy] = puntoSvg(svg, ev.clientX, ev.clientY);
+      dragManta = { sx0: sx, sy0: sy, movido: false, sx, sy };
+      manta.classList.add('arrastrando');
+      if (zona) zona.classList.remove('oculto'); if (zonaTxt) zonaTxt.classList.remove('oculto');
+    });
+    manta.addEventListener('pointermove', ev => {
+      if (!dragManta) return;
+      const [sx, sy] = puntoSvg(svg, ev.clientX, ev.clientY);
+      dragManta.sx = sx; dragManta.sy = sy;
+      if (Math.hypot(sx - dragManta.sx0, sy - dragManta.sy0) > 6) dragManta.movido = true;
+      manta.setAttribute('transform', `translate(${(sx - 18).toFixed(1)}, ${(sy - 10).toFixed(1)})`);
+    });
+    const finManta = () => {
+      if (!dragManta) return;
+      const { sx, sy, movido } = dragManta; dragManta = null;
+      manta.classList.remove('arrastrando');
+      if (zona) zona.classList.add('oculto'); if (zonaTxt) zonaTxt.classList.add('oculto');
+      const esGanado = perfilActual().tipo === 'ganado';
+      const enZona = esGanado ? (sx >= 15 && sx <= 115 && sy >= 115 && sy <= 198) : (sx >= 88 && sx <= 282 && sy >= 145 && sy <= 225);
+      if (!movido || enZona) {
+        marcarProtegido(true);
+      } else {
+        manta.setAttribute('transform', 'translate(292, 198)');
+      }
+    };
+    manta.addEventListener('pointerup', finManta); manta.addEventListener('pointercancel', finManta);
+    manta.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); marcarProtegido(true); } });
+  }
+}
+
+function marcarProtegido(si) {
+  const k = claveProtegido(); if (!k) return;
+  if (si) S.protegidos[k] = true; else delete S.protegidos[k];
+  recordar();
+  pintar();
+  ponerHora(S.hora);
+  if (si) aviso(perfilActual().tipo === 'ganado' ? '🛡️ Listo: crías guardadas en el cobertizo.' : '🛡️ Listo: registraste “protegí mi chacra”.');
 }
 
 /* ------------------------------------------------------------------ panel */
@@ -373,69 +501,104 @@ function cuentaRegresiva(e) {
   const n = nocheActual(); if (S.modo !== 'vivo' || n.relativa !== 0 || e.c === 'verde') return '';
   const min = Math.round((Date.parse(e.lim_iso + 'Z') - (Date.now() - 5 * 3600e3)) / 60000);
   if (min <= 0) return '<div class="cuenta">⏰ Hazlo ahora</div>';
-  return `<div class="cuenta">⏳ Te quedan ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min</div>`;
+  return `<div class="cuenta">⏳ Quedan ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min</div>`;
 }
 
-function pintarChacra() {
-  const n = nocheActual(), e = evaluacion(), p = perfilActual(), f = faseActual(), s = lugar(), ganado = p.tipo === 'ganado';
-  const icono = e.c === 'rojo' ? (ganado ? '🥶' : '❄️') : e.c === 'ambar' ? '⚠️' : '✅';
+function subtabContenido(e, n, p, f, ganado) {
   const k = Math.round(S.hora), u = e.umbral;
-  const tira = e.serie.map((v, i) => {
-    const col = v <= u ? COLOR.rojo : v <= u + e.sigma ? COLOR.ambar : `rgba(63,208,138,${limita(0.95 - (v - u) * 0.06, 0.35, 0.95)})`;
-    return `<button data-hora="${i}" class="${i === k ? 'ahora' : ''}" style="background:${col}" title="${n.horas[i]}: ${num(v)} °C">${num(v, 0)}°</button>`;
-  }).join('');
-  const horas = n.horas.map((h, i) => `<span>${i % 2 ? '' : h.replace(' a. m.', 'a').replace(' p. m.', 'p')}</span>`).join('');
-  const nota = ganado
-    ? `Para las crías contamos la sensación de frío, que une temperatura y viento. Avisamos desde ${num(u, 0)} °C.`
-    : `Tu ${p.nombre.toLowerCase()} (${f.nombre.toLowerCase()}) se daña desde ${num(e.critico, 0)} °C. Avisamos desde ${num(u, 0)} °C porque la hoja se enfría más que el aire.`;
-  const msg = e.msg[S.idioma], borrador = S.idioma === 'qu' && !S.malla.quechua_revisado;
-  const todoVerde = S.modo === 'vivo' && n.ev[S.perfil + '|' + S.fase].every(x => x.c === 'verde');
-  $('#panel').innerHTML = fichas(true) + `
-    <div class="veredicto ${e.c}">
-      <div class="cuando">${esc(n.nombre)} · ${esc(s.nombre)}</div><div class="icono">${icono}</div>
-      <h1>${esc(e.titulo)}</h1><p class="orden">${esc(e.orden)}</p>${cuentaRegresiva(e)}
-    </div>
-    <div class="datos">
-      <div class="dato"><b>${num(ganado ? e.st : e.tmin)} °C</b><span>${ganado ? 'sensación mínima' : 'mínima de la noche'}</span></div>
-      <div class="dato"><b>${esc(e.hmin)}</b><span>hora más fría</span></div>
-      <div class="dato"><b>${e.p} %</b><span>riesgo de daño</span></div>
-    </div>
-    ${e.pasos.length ? '<h2>Qué hacer</h2><ul class="pasos">' + e.pasos.map(x => `<li><span class="em">${x[0]}</span>${esc(x[1])}</li>`).join('') + '</ul>' : ''}
-    <div class="acciones">
-      <button class="boton" data-a="voz">🔊 Escuchar</button>
-      <a class="boton wsp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">💬 WhatsApp</a>
-    </div>
-    <details id="cuenta" ${e.c === 'ambar' || Q.get('abrir') === 'cuenta' ? 'open' : ''}><summary>🧮 ¿Me conviene proteger?</summary>
+  if (S.subtab === 'porque') {
+    return `
+      <div class="comparar">
+        <div><b>${num(e.gfs)} °C</b><span>Pronóstico global solo · 27 km</span></div>
+        <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · 3 km</span></div>
+      </div>
+      <p>${esc(e.porque)}</p>`;
+  }
+  if (S.subtab === 'costo') {
+    return `
       <div class="cuentas">
         <label>Proteger me cuesta<span>S/ <input type="number" id="costo" inputmode="numeric" min="0" step="10" value="${S.costo}"></span></label>
         <label>Si se daña, pierdo<span>S/ <input type="number" id="perdida" inputmode="numeric" min="0" step="50" value="${S.perdida}"></span></label>
       </div>
-      <p id="conviene"></p>
-    </details>
-    <h2>La noche, hora por hora</h2>
-    <div class="tira">${tira}</div><div class="tira-horas">${horas}</div>
-    <p class="tira-nota">${esc(nota)}</p>
-    <details ${Q.get('abrir') === 'mensaje' ? 'open' : ''}><summary>💬 El mensaje que se envía</summary>
-      <div class="idiomas"><button data-idioma="es" class="${S.idioma === 'es' ? 'on' : ''}">Español</button><button data-idioma="qu" class="${S.idioma === 'qu' ? 'on' : ''}">Quechua ancashino</button></div>
-      <div class="mensaje">${esc(msg)}</div>
-      <p style="margin-top:8px">${borrador ? 'Borrador: falta la revisión de un hablante de quechua ancashino.' : ''}</p>
-    </details>
-    <details ${Q.get('abrir') === 'porque' ? 'open' : ''}><summary>🔍 ¿Por qué aquí sí y allá no?</summary>
-      <div class="comparar">
-        <div><b>${num(e.gfs)} °C</b><span>Pronóstico global solo<br>celdas de 27 km</span></div>
-        <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa<br>celdas de 3 km</span></div>
-      </div>
-      <p>${esc(e.porque)}</p>
-    </details>
-    <details><summary>📝 ¿Heló en tu chacra? Cuéntanos</summary>
+      <p id="conviene"></p>`;
+  }
+  if (S.subtab === 'reporte') {
+    return `
       <div class="reporte">
         <button data-rep="sí|fuerte">❄️ Sí heló y hubo daño</button>
         <button data-rep="sí|ninguno">🌬️ Sí heló, pero sin daño</button>
         <button data-rep="no|ninguno">✅ No heló</button>
       </div>
-      <p>Tu respuesta le llega al municipio y sirve para afinar el margen de la alerta.</p>
-    </details>
+      <p>Tu respuesta le llega al municipio y ayuda a afinar el margen de la alerta.</p>`;
+  }
+  const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  const tira = serie.map((v, i) => {
+    const col = v <= u ? COLOR.rojo : v <= u + e.sigma ? COLOR.ambar : `rgba(63,208,138,${limita(0.95 - (v - u) * 0.06, 0.35, 0.95)})`;
+    return `<button data-hora="${i}" class="${i === k ? 'ahora' : ''}" style="background:${col}" title="${n.horas[i]}: ${num(v)} °C">${num(v, 0)}°</button>`;
+  }).join('');
+  const horas = n.horas.map((h, i) => `<span>${i % 2 ? '' : h.replace(' a. m.', 'a').replace(' p. m.', 'p')}</span>`).join('');
+  const nota = ganado
+    ? `Para las crías usamos sensación térmica (temperatura + viento). Avisamos desde ${num(u, 0)} °C.`
+    : `Tu ${p.nombre.toLowerCase()} (${f.nombre.toLowerCase()}) se daña desde ${num(e.critico, 0)} °C. Avisamos desde ${num(u, 0)} °C por el enfriamiento de la hoja.`;
+  return `<div class="tira">${tira}</div><div class="tira-horas">${horas}</div><p class="tira-nota">${esc(nota)}</p>`;
+}
+
+function pintarChacra() {
+  const n = nocheActual(), e = evaluacion(), p = perfilActual(), f = faseActual(), ganado = p.tipo === 'ganado';
+  const protegido = estaProtegido();
+  const msg = e.msg[S.idioma], borrador = S.idioma === 'qu' && !S.malla.quechua_revisado;
+  const todoVerde = S.modo === 'vivo' && n.ev[S.perfil + '|' + S.fase].every(x => x.c === 'verde');
+  const escenaHtml = window.QASA_ARTE.escenaChacra({ perfil: S.perfil, riesgo: e.c, protegido });
+
+  $('#panel').innerHTML = fichas(true) + `
+    <div class="chacra-caja">
+      <div class="chacra-barra">
+        <div id="chacraChip" class="chacra-chip">🌙 –</div>
+        <div class="chacra-pista">Arrastra la luna${!protegido && e.c !== 'verde' ? ' · Arrastra la manta' : ''}</div>
+      </div>
+      ${escenaHtml}
+      ${protegido ? `<div class="protegido-pill">🛡️ Protegí mi chacra <button data-a="quitar-manta">Quitar</button></div>` : ''}
+    </div>
+
+    <div class="globo-alpaca ${e.c}">
+      <div class="globo-top">
+        <span class="semaforo-tag ${e.c}">${ETIQ[e.c]}</span>
+        ${cuentaRegresiva(e)}
+        <div class="idiomas-mini">
+          <button data-idioma="es" class="${S.idioma === 'es' ? 'on' : ''}">ES</button>
+          <button data-idioma="qu" class="${S.idioma === 'qu' ? 'on' : ''}">Quechua</button>
+        </div>
+      </div>
+      <h1>${esc(e.titulo)}</h1>
+      <p class="orden">${esc(e.orden)}</p>
+      <p class="globo-msg">${esc(msg)}</p>
+      ${borrador ? '<p class="globo-nota">Borrador de quechua ancashino (pendiente de revisión por hablante).</p>' : ''}
+      <div class="acciones-fila">
+        <button class="boton-mini" data-a="voz">🔊 Escuchar</button>
+        <a class="boton-mini wsp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">💬 WhatsApp</a>
+        ${!protegido ? `<button class="boton-mini proteger" data-a="proteger">🛡️ ${ganado ? 'Guardar crías' : 'Cubrir chacra'}</button>` : ''}
+      </div>
+    </div>
+
+    <div class="datos-mini">
+      <div class="dato"><b>${num(ganado ? e.st : e.tmin)} °C</b><span>${ganado ? 'sensación mínima' : 'mínima noche'}</span></div>
+      <div class="dato"><b>${esc(e.hmin)}</b><span>hora más fría</span></div>
+      <div class="dato"><b>${e.p} %</b><span>riesgo de daño</span></div>
+    </div>
+
+    <div class="subtabs" role="tablist">
+      <button data-subtab="noche" class="${S.subtab === 'noche' ? 'on' : ''}">⏱️ Noche</button>
+      <button data-subtab="porque" class="${S.subtab === 'porque' ? 'on' : ''}">🔍 27 vs 3 km</button>
+      <button data-subtab="costo" class="${S.subtab === 'costo' ? 'on' : ''}">🧮 Costo</button>
+      <button data-subtab="reporte" class="${S.subtab === 'reporte' ? 'on' : ''}">📝 ¿Heló?</button>
+    </div>
+    <div class="subtab-panel">${subtabContenido(e, n, p, f, ganado)}</div>
     ${todoVerde ? `<button class="sugerencia" data-a="caso">Hoy no hiela en la zona. Mira una noche real de helada (${fechaCaso()}) →</button>` : ''}`;
+
+  enlazarEscenaChacra();
+  const svg = $('#chacra-svg'), manta = $('#manta-drag', svg), mantaPuesta = $('#manta-puesta', svg);
+  if (manta && !protegido && e.c !== 'verde') manta.classList.add('animar');
+  if (mantaPuesta) mantaPuesta.classList.toggle('oculto', !protegido);
 }
 
 function pintarMuni() {
@@ -471,7 +634,7 @@ function conviene() {
   c.innerHTML = espera > C
     ? (calma ? `<b>Con tus números, igual conviene.</b> El riesgo es bajo, pero perderías mucho. ${cuenta}` : `<b>✅ Sí te conviene.</b> ${cuenta}`)
     : (calma ? `<b>Hoy no hace falta.</b> ${cuenta}` : `<b>Proteger todo te sale caro.</b> ${cuenta} Protege primero lo más valioso.`);
-  c.innerHTML += ` <span>Con tus números, conviene proteger desde ${desde} % de riesgo. La cuenta supone que proteger evita el daño.</span>`;
+  c.innerHTML += ` <span>Con tus números, conviene proteger desde ${desde} % de riesgo.</span>`;
 }
 document.addEventListener('input', ev => {
   if (ev.target.id !== 'costo' && ev.target.id !== 'perdida') return;
@@ -482,7 +645,7 @@ function pintar() {
   if (!S.datos) return;
   const y = $('#panel').scrollTop;
   (S.vista === 'muni' ? pintarMuni : pintarChacra)();
-  $('#panel').scrollTop = y; ponerHoraSinColor(); conviene();
+  $('#panel').scrollTop = y; ponerHoraSinColor(); conviene(); actualizarChacraHora();
 }
 function ponerHoraSinColor() {
   const n = nocheActual(), k = Math.round(S.hora), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
@@ -494,8 +657,10 @@ function detenerVoz() { if ('speechSynthesis' in window) speechSynthesis.cancel(
 function hablar(boton) {
   if (!('speechSynthesis' in window)) return aviso('Este navegador no puede leer en voz alta.');
   if (speechSynthesis.speaking) return detenerVoz();
-  const u = new SpeechSynthesisUtterance(evaluacion().voz), voces = speechSynthesis.getVoices();
-  u.voice = voces.find(v => /es[-_](PE|MX|US|419)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang)) || null; u.lang = u.voice ? u.voice.lang : 'es-ES'; u.rate = 0.95;
+  const e = evaluacion();
+  const texto = S.idioma === 'qu' ? e.msg.qu.replace(/[\u{1F300}-\u{1FAFF}·]/gu, ' ') : e.voz;
+  const u = new SpeechSynthesisUtterance(texto), voces = speechSynthesis.getVoices();
+  u.voice = voces.find(v => /es[-_](PE|MX|US|419)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang)) || null; u.lang = u.voice ? u.voice.lang : 'es-ES'; u.rate = 0.94;
   u.onend = u.onerror = detenerVoz; boton.classList.add('sonando'); boton.textContent = '⏹ Detener'; speechSynthesis.speak(u);
 }
 
@@ -564,15 +729,18 @@ document.addEventListener('click', async ev => {
   else if (d.a === 'perfil') modalPerfil();
   else if (d.a === 'voz') hablar(b);
   else if (d.a === 'caso') { S.modo = 'caso'; cargarDatos(); }
+  else if (d.a === 'proteger') marcarProtegido(true);
+  else if (d.a === 'quitar-manta') marcarProtegido(false);
   else if (d.noche !== undefined) { S.noche = +d.noche; detenerVoz(); alCambiarNoche(); }
   else if (d.hora !== undefined) { S.jugando = false; $('#btnPlay').textContent = '▶'; ponerHora(+d.hora); }
-  else if (d.idioma) { S.idioma = d.idioma; pintar(); const det = [...document.querySelectorAll('#panel details')][0]; if (det) det.open = true; }
+  else if (d.idioma) { S.idioma = d.idioma; pintar(); }
+  else if (d.subtab) { S.subtab = d.subtab; pintar(); }
   else if (d.sector !== undefined) {
     const enModal = !!b.closest('#modal'); elegirSector(+d.sector);
     if (enModal && S.bienvenida) { S.bienvenida = false; modalPerfil(); } else if (enModal) cerrarModal();
   }
-  else if (d.perfil) { S.perfil = d.perfil; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; recordar(); modalPerfil(); ponerHora(evaluacion().kmin); pintar(); }
-  else if (d.fase) { S.fase = d.fase; recordar(); modalPerfil(); ponerHora(evaluacion().kmin); pintar(); }
+  else if (d.perfil) { S.perfil = d.perfil; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora); }
+  else if (d.fase) { S.fase = d.fase; recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora); }
   else if (d.rep) {
     const [hubo, dano] = d.rep.split('|'), n = nocheActual();
     try {

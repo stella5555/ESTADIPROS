@@ -1,0 +1,58 @@
+/* Qasa · Paleta visual y tipografía.
+   Archivo pensado para ajustar colores, brillos y bordes sin tocar la lógica ni los cálculos. */
+:root {
+  /* Semáforo de riesgo */
+  --rojo: #ff5d52;
+  --ambar: #ffb224;
+  --verde: #3fd08a;
+  --hielo: #9fe8ff;
+
+  /* Superficies y texto */
+  --tinta: #f3f6ff;
+  --tenue: #a9b4d6;
+  --vidrio: rgba(14, 20, 44, 0.76);
+  --borde: rgba(255, 255, 255, 0.13);
+  --radio: 20px;
+
+  /* Cielo dinámico de la noche (se ajusta hora por hora) */
+  --cielo-a: #070a1c;
+  --cielo-b: #101a44;
+  --cielo-c: #1d2a5e;
+
+  /* Chacra viva y personaje (editables por diseño) */
+  --escena-cielo-arriba: #09102b;
+  --escena-cielo-abajo: #1c2e66;
+  --escena-cerro-lejano: #1a274d;
+  --escena-cerro-cerca: #233459;
+  --escena-pasto: #284b3a;
+  --escena-tierra: #4f3728;
+  --escena-surco: #3a261a;
+  --escena-hoja: #389e5c;
+  --escena-hoja-oscura: #246e3e;
+  --escena-flor-papa: #d9b8ff;
+  --escena-choclo: #f4c542;
+  --escena-escarcha: #d8f5ff;
+
+  /* Cobertizo y cría */
+  --cobertizo-pared: #7c5c46;
+  --cobertizo-techo: #b88b4a;
+  --cobertizo-luz: #ffd982;
+
+  /* Alpaca guía */
+  --alpaca-lana: #f5efe6;
+  --alpaca-sombra: #dfd2c0;
+  --alpaca-cara: #e8dac6;
+  --alpaca-chullo-a: #d93b48;
+  --alpaca-chullo-b: #f4b731;
+  --alpaca-poncho-a: #9e2a3b;
+  --alpaca-poncho-b: #e28743;
+  --alpaca-poncho-c: #2e8b8b;
+
+  /* Manta andina */
+  --manta-fondo: #b63245;
+  --manta-franja-a: #f4b942;
+  --manta-franja-b: #2c9c8c;
+  --manta-franja-c: #f7efe2;
+
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}

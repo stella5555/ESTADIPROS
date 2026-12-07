@@ -78,7 +78,7 @@ def _compacto(e, s, cuando):
     return dict(c=e["color"], p=round(100 * e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]),
                 hmin=H.hora_12(e["hora_min"]), kmin=int(np.argmin(serie)), lim=H.hora_12(e["limite"]), lim_iso=e["limite"].isoformat(),
                 gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]),
-                serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], titulo=t, orden=o,
+                serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], vientos=[round(float(x)) for x in e["serie_viento"]], titulo=t, orden=o,
                 pasos=[list(x) for x in H.PASOS.get((p["tipo"], e["color"]), [])],
                 msg=dict(es=H.mensaje(e, "es"), qu=H.mensaje(e, "qu")), voz=H.texto_voz(e, cuando), porque=H.explicar(e, DEM, s))
 
