@@ -244,8 +244,10 @@ function cifras(e) {
 
 function tipoHelada(e) {
   if (esGanado() || e.c === 'verde' || !e.tipo) return '';
+  /* "Seco" solo si de verdad lo está: con 75 % de humedad también puede faltar vapor para la escarcha, pero no es aire seco. */
+  const aire = e.rhf < 60 ? `El aire está seco (humedad ${e.rhf} %)` : `La humedad del aire (${e.rhf} %) no alcanza para formar escarcha`;
   return e.tipo === 'negra'
-    ? `<p class="tipo negra">${ico('viento')}<span><b>Helada negra probable.</b> El aire está seco (humedad ${e.rhf} %): no verás escarcha, pero suele dañar más.</span></p>`
+    ? `<p class="tipo negra">${ico('viento')}<span><b>Helada negra probable.</b> ${aire}: no ${e.rhf < 60 ? 'verás escarcha' : 'la verás'}, pero suele dañar más.</span></p>`
     : `<p class="tipo blanca">${ico('copo')}<span><b>Helada blanca probable.</b> El aire está húmedo (humedad ${e.rhf} %): verás escarcha sobre las hojas.</span></p>`;
 }
 
