@@ -189,7 +189,8 @@ class ModeloFinal:
         self.redes = {}
         for n, g in cfg.get("redes", {}).items():
             self.redes[n] = [ModeloE2(dir_pesos / m["pesos"], arch=m.get("arch", "res"), offs=m["offs"], width=m.get("width", 64),
-                                      split="full", target=g["target"], static_path=static_path, stats_dict=s)
+                                      split="full", target=g["target"], static_path=static_path, stats_dict=s,
+                                      hemb=m.get("hemb", False), ph=m.get("ph", 0), topo=m.get("topo", False))
                              for m in g["miembros"]]
         self.ridges = None
         if cfg.get("ridges", {}).get("piezas"):

@@ -97,6 +97,21 @@ def canales_estaticos(st):
     return stat, np.stack([gx, gy], -1)[None].astype(np.float32)
 
 
+def canales_topo(st):
+    """Canales de e2_train.py --topo: posición topográfica a 3 escalas y laplaciano (estáticos), y las pendientes
+    (cruda y suavizada, hacia el este y hacia el norte) que se multiplican por el viento del GFS dentro de la red."""
+    dem = st["dem"].astype(np.float64); wlat, wlon = st["wrf_lats"], st["wrf_lons"]
+    dy = np.deg2rad(np.diff(wlat).mean()) * 6.371e6
+    dx = np.deg2rad(np.diff(wlon).mean()) * 6.371e6 * np.cos(np.deg2rad(wlat.mean()))
+    dzn, dze = np.gradient(dem, dy, dx)
+    dt = torch.tensor(dem, dtype=torch.float32)[None, None]
+    caja = lambda r: F.avg_pool2d(F.pad(dt, (r, r, r, r), mode="replicate"), 2 * r + 1, stride=1)[0, 0].numpy()
+    extra = [dem - caja(r) for r in (2, 5, 10)] + [dem - caja(1)]
+    extra = np.stack([(q - q.mean()) / q.std() for q in extra]).astype(np.float32)
+    sn, se = np.gradient(caja(2), dy, dx)
+    return extra, (np.stack([dze, dzn, se, sn]) * 5).astype(np.float32)
+
+
 # ---------------------------------------------------------------------------
 # Red: copia de RB, UNet y Net de e2_train.py (en modo inferencia el dropout no actúa)
 # ---------------------------------------------------------------------------
@@ -125,14 +140,21 @@ class UNet(nn.Module):
 
 
 class Net(nn.Module):
-    def __init__(s, w, arch, n_offs, stat, grid):
+    def __init__(s, w, arch, n_offs, stat, grid, hemb=False, ph=0, topo=None):
+        """hemb, ph y topo son las variantes de e2_train.py (--hemb, --ph, --topo). topo = dict(dz, mu_uv, sd_uv, c0)."""
         super().__init__()
-        cin = n_offs * 4 + 2
+        cin = n_offs * 4 + 2; s.con_hemb, s.con_ph, s.con_topo = hemb, ph, topo is not None
         s.register_buffer("STAT", torch.tensor(stat)[None], persistent=False)
         s.register_buffer("GRID", torch.tensor(grid), persistent=False)
         s.inp = nn.Conv2d(cin, 2 * w, 3, padding=1); s.enc = nn.Sequential(*[RB(2 * w) for _ in range(3)])
         s.static = nn.Parameter(torch.zeros(1, 16, 70, 35))
-        s.mix = nn.Conv2d(2 * w + cin + stat.shape[0] + 16, w, 1)
+        s.mix = nn.Conv2d(2 * w + cin + stat.shape[0] + 16 + ph + (4 if s.con_topo else 0), w, 1)
+        if ph: s.ph = nn.Parameter(torch.zeros(24, ph, 70, 35))
+        if hemb: s.he = nn.Embedding(24, 32); s.film = nn.Linear(32, 2 * w)
+        if s.con_topo:
+            s.register_buffer("DZ", torch.tensor(topo["dz"])[None], persistent=False); s.c0 = int(topo["c0"])
+            s.register_buffer("MUV", torch.tensor(topo["mu_uv"], dtype=torch.float32)[None, :, None, None], persistent=False)
+            s.register_buffer("SDV", torch.tensor(topo["sd_uv"], dtype=torch.float32)[None, :, None, None], persistent=False)
         s.dec = UNet(w) if arch == "unet" else nn.Sequential(*[RB(w, d) for d in (1, 2, 4, 8, 1, 2, 4, 1)])
         s.out = nn.Conv2d(w, 4, 1)
     def forward(s, x, h):
@@ -140,9 +162,15 @@ class Net(nn.Module):
         ang = 2 * np.pi * h / 24
         x = torch.cat([x, torch.stack([torch.sin(ang), torch.cos(ang)], 1)[..., None, None].expand(B, 2, 17, 13)], 1)
         f = s.enc(s.inp(x)); G = s.GRID.expand(B, -1, -1, -1)
-        z = torch.cat([F.grid_sample(f, G, align_corners=True), F.grid_sample(x, G, align_corners=True),
-                       s.STAT.expand(B, -1, -1, -1), s.static.expand(B, -1, -1, -1)], 1)
-        return s.out(F.gelu(s.dec(s.mix(z)))).permute(0, 2, 3, 1)
+        xi = F.grid_sample(x, G, align_corners=True); extra = [s.ph[h.long()]] if s.con_ph else []
+        if s.con_topo:   # viento del GFS a la hora t contra la pendiente: lo que sube la ladera y lo que la cruza
+            uv = xi[:, s.c0 + 2:s.c0 + 4] * s.SDV + s.MUV; u, v = uv[:, :1], uv[:, 1:]; D = s.DZ
+            extra.append(torch.cat([u * D[:, 0:1] + v * D[:, 1:2], u * D[:, 1:2] - v * D[:, 0:1],
+                                    u * D[:, 2:3] + v * D[:, 3:4], u * D[:, 3:4] - v * D[:, 2:3]], 1))
+        z = s.mix(torch.cat([F.grid_sample(f, G, align_corners=True), xi, s.STAT.expand(B, -1, -1, -1), s.static.expand(B, -1, -1, -1)] + extra, 1))
+        if s.con_hemb:
+            g, b = s.film(s.he(h.long())).chunk(2, 1); z = z * (1 + g[..., None, None]) + b[..., None, None]
+        return s.out(F.gelu(s.dec(z))).permute(0, 2, 3, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -150,14 +178,18 @@ class Net(nn.Module):
 # ---------------------------------------------------------------------------
 class ModeloE2:
     def __init__(self, pesos, arch="res", offs="-2,-1,0,1,2", width=64, split="full", target="anom",
-                 static_path=RAIZ / "data" / "static.npz", stats_path=None, stats_dict=None):
+                 static_path=RAIZ / "data" / "static.npz", stats_path=None, stats_dict=None, hemb=False, ph=0, topo=False):
         self.offs = [int(v) for v in offs.split(",")] if isinstance(offs, str) else list(offs)
         self.target = target
         st = np.load(static_path)
         stat, grid = canales_estaticos(st)
         self.grid = grid
         self.s = stats_dict or stats(split, stats_path, static_path=static_path)
-        self.net = Net(width, arch, len(self.offs), stat, grid)
+        tp = None
+        if topo:
+            extra, dz = canales_topo(st); stat = np.concatenate([stat, extra])
+            tp = dict(dz=dz, mu_uv=self.s["mu"][2:4], sd_uv=self.s["sd"][2:4], c0=self.offs.index(0) * 4)
+        self.net = Net(width, arch, len(self.offs), stat, grid, hemb=hemb, ph=ph, topo=tp)
         self.net.load_state_dict(torch.load(pesos, map_location="cpu", weights_only=True), strict=True)
         self.net.eval()
 
