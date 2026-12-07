@@ -653,8 +653,10 @@ function subtabContenido(e, n, p, f, ganado) {
       ${estadoRep}`;
   }
   const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  /* Cada hora se pinta con la misma regla del semáforo (la calcula el servidor): la hora más fría siempre sale del color de la alerta. */
+  const porHora = (S.fuente === 'gfs' ? e.cg : e.cs) || '', CELDA = { r: COLOR.rojo, a: COLOR.ambar };
   const tira = serie.map((v, i) => {
-    const col = v <= u ? COLOR.rojo : v <= u + e.sigma ? COLOR.ambar : `rgba(63,208,138,${limita(0.95 - (v - u) * 0.06, 0.35, 0.95)})`;
+    const col = CELDA[porHora[i]] || `rgba(63,208,138,${limita(0.95 - (v - u) * 0.06, 0.35, 0.95)})`;
     return `<button data-hora="${i}" class="${i === k ? 'ahora' : ''}" style="background:${col}" title="${n.horas[i]}: ${num(v)} °C">${num(v)}</button>`;
   }).join('');
   const horas = n.horas.map((h, i) => `<span>${i % 2 ? '' : h.replace(' a. m.', 'a').replace(' p. m.', 'p')}</span>`).join('');

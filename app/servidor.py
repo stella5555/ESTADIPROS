@@ -82,6 +82,7 @@ def _compacto(e, s, cuando):
                 gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]),
                 serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], vientos=[round(float(x)) for x in e["serie_viento"]],
                 rhs=[round(float(x)) for x in e["serie_rh"]], titulo=t, orden=o,
+                cs="".join(c[0] for c in e["color_hora"]), cg="".join(c[0] for c in e["color_hora_gfs"]),   # color de cada hora: r, a o v
                 pasos=[list(x) for x in H.PASOS.get((p["tipo"], e["color"]), [])],
                 msg=dict(es=H.mensaje(e, "es"), qu=H.mensaje(e, "qu")), voz=H.texto_voz(e, cuando), porque=H.explicar(e, DEM, s))
 

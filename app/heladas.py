@@ -45,6 +45,11 @@ MARGEN_HOJA = {"cultivo": 2.0, "ganado": 0.0}
 P_ROJO, P_ALTO, P_AMBAR = 0.75, 0.50, 0.15
 
 
+def color_riesgo(prob):
+    """El color del semáforo para una probabilidad de bajar del umbral. Lo usan la noche entera y cada hora de la tira."""
+    return "rojo" if prob >= P_ROJO else "ambar" if prob >= P_AMBAR else "verde"
+
+
 def nivel_riesgo(prob):
     if prob >= P_ROJO: return "Muy alto"
     if prob >= P_ALTO: return "Alto"
@@ -152,7 +157,8 @@ def evaluar(Y, G, times, idx, sector, perfil, fase, margen=None):
     k = int(serie_c.argmin()); vmin = float(serie_c[k])
     umbral = f["critico"] + margen
     prob = _phi((umbral - vmin) / sigma); prob_fuerte = _phi((f["fuerte"] + margen - vmin) / sigma)
-    color = "rojo" if prob >= P_ROJO else "ambar" if prob >= P_AMBAR else "verde"
+    color = color_riesgo(prob)
+    por_hora = lambda s: [color_riesgo(_phi((umbral - float(x)) / sigma)) for x in s]   # misma regla, hora por hora
     horas = [hora_lima(times[q]) for q in idx]
     bajo = np.nonzero(serie_c <= umbral + (sigma if color == "ambar" else 0))[0]
     inicio = horas[int(bajo[0])] if len(bajo) else horas[k]
@@ -164,7 +170,8 @@ def evaluar(Y, G, times, idx, sector, perfil, fase, margen=None):
                 color=color, prob=prob, prob_fuerte=prob_fuerte, umbral=umbral, critico=f["critico"], margen=margen,
                 valor_min=vmin, tmin=float((T - sesgo).min()), st_min=float((st - sesgo).min()), viento_kmh=float(v[k] * 3.6), rh=float(Y[idx[k], i, j, 0]),
                 hora_min=horas[k], inicio=inicio, limite=limite, tmin_gfs=float(Tg.min()),
-                horas=horas, serie_T=T - sesgo, serie_st=st - sesgo, serie_viento=v * 3.6, serie_rh=np.clip(Y[idx, i, j, 0], 0, 100), serie_gfs=Tg, sigma=sigma)
+                horas=horas, serie_T=T - sesgo, serie_st=st - sesgo, serie_viento=v * 3.6, serie_rh=np.clip(Y[idx, i, j, 0], 0, 100), serie_gfs=Tg, sigma=sigma,
+                color_hora=por_hora(serie_c), color_hora_gfs=por_hora(Tg))
 
 
 def ranking(Y, G, times, idx, sectores, perfil, fase, margen=None):
