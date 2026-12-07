@@ -255,11 +255,11 @@ function tipoHelada(e) {
 
 function tendencia(e, n) {
   if (!e.tend || e.tend.length < 2) return '';
-  return `<div class="tendencia" role="group" aria-label="Noches vecinas">${e.tend.map(t => {
+  return `<div class="otras-noches"><div class="bloque-cab"><h2>Otras noches</h2></div><div class="tendencia" role="group" aria-label="Otras noches">${e.tend.map(t => {
     const k = S.datos.noches.findIndex(x => x.clave === t.k), actual = t.k === n.clave;
     const cuerpo = `<span>${esc(t.n)}</span><b class="${t.c}">${ico(ICO_COLOR[t.c])}${num(t.v)} °C</b>`;
     return k >= 0 && !actual ? `<button type="button" data-noche="${k}">${cuerpo}</button>` : `<div class="${actual ? 'actual' : ''}">${cuerpo}</div>`;
-  }).join('')}</div>`;
+  }).join('')}</div></div>`;
 }
 
 function pantallaAlerta(e, n) {
@@ -837,7 +837,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
   $$('[data-ico]').forEach(el => el.insertAdjacentHTML('afterbegin', ico(el.dataset.ico)));
   pintarCabecera(); pintarBotonPlay();
   try { S.malla = await (await fetch('/api/malla')).json(); } catch (e) { return falla('No se pudo conectar con el servidor de Qasa.'); }
-  if (!S.malla.api || S.malla.api < 2) return falla('El servidor de Qasa que está abierto es de una versión anterior. Ciérralo con Ctrl+C y vuelve a abrirlo con: python app/servidor.py');
+  if (!S.malla.api || S.malla.api < 3) return falla('El servidor de Qasa que está abierto es de una versión anterior. Ciérralo con Ctrl+C y vuelve a abrirlo con: python app/servidor.py');
   const quiere = Q.get('sector') || guardado.sector || 'Carpa';
   S.bienvenida = !guardado.sector && !Q.has('sector') && !Q.has('quieto') && S.vista === 'chacra';
   S.sector = Math.max(0, S.malla.sectores.findIndex(s => s.nombre.toLowerCase() === quiere.toLowerCase()));

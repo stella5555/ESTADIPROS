@@ -39,7 +39,10 @@ EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱"
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".mp3": "audio/mpeg",
          ".json": "application/json; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
-API = 2          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
+API = 3          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
+HORAS_VIVO = 84  # horas de GFS hacia adelante: alcanzan para tres noches completas (hoy, mañana y pasado mañana)
+CUANDO = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche", 2: "Pasado mañana en la noche"}
+CORTO = {-1: "Anoche", 0: "Hoy", 1: "Mañana", 2: "Pasado"}
 
 SECTORES = H.cargar_sectores()
 STATIC = dict(np.load(RAIZ / "data" / "static.npz"))
@@ -86,6 +89,21 @@ def _tendencia(por_noche, etiqueta):
             for n, e in sorted(por_noche.items())]
 
 
+def _otras_noches(todas, n, hoy, caso):
+    """
+    Las noches de las tarjetas "Otras noches" cuando se mira la noche n.
+    En vivo: hoy, mañana y pasado (o desde anoche, si se mira anoche). En el caso real: la anterior, esa y la siguiente.
+    """
+    if caso: return [m for m in todas if abs((m - n).days) <= 1]
+    desde = min(n, hoy)
+    return [m for m in todas if 0 <= (m - desde).days <= 2]
+
+
+def _etiqueta(hoy, caso):
+    if caso: return lambda n: f"{n.day} {MESES[n.month - 1][:3]}"
+    return lambda n: CORTO.get((n - hoy).days, f"{n.day}/{n.month}")
+
+
 def _compacto(e, s, cuando, tend=None):
     p = H.PERFILES[e["perfil"]]; serie = e["serie_st"] if p["variable"] == "sensacion" else e["serie_T"]
     t, o = H.titular(e); r1 = lambda v: round(float(v), 1)
@@ -104,21 +122,21 @@ def _compacto(e, s, cuando, tend=None):
 
 
 def _armar(modo, fecha, d):
-    Y, G, times = d["Y"], d["G"], d["times"]; N = H.noches(times); hoy = ahora_lima().date()
-    if modo == "caso":
+    Y, G, times = d["Y"], d["G"], d["times"]; N = H.noches(times); hoy = ahora_lima().date(); caso = modo == "caso"
+    if caso:
         claves = [n for n in N if str(n) == fecha] or list(N)[:1]
         nombre = lambda n: f"Noche del {H.DIAS[n.weekday()]} {n.day} de {MESES[n.month - 1]} de {n.year}"
     else:
-        claves = [n for n in N if -1 <= (n - hoy).days <= 1]
-        nombre = lambda n: {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche"}[(n - hoy).days]
-    # Tendencia: cada sector se evalúa también en la noche anterior y en la siguiente (en vivo ya vienen las tres).
-    vecinas = sorted(n for n in N if any(abs((n - c).days) <= 1 for c in claves))
+        claves = [n for n in N if -1 <= (n - hoy).days <= 2]
+        nombre = lambda n: CUANDO[(n - hoy).days]
+    # "Otras noches": cada sector se evalúa también en las noches que acompañan a la que se mira.
+    todas = sorted(N); ventana = {n: _otras_noches(todas, n, hoy, caso) for n in claves}
+    vecinas = sorted({m for v in ventana.values() for m in v} | set(claves))
     E = {n: {(p, f): [H.evaluar(Y, G, times, N[n], s, p, f) for s in SECTORES] for p, f in COMBOS} for n in vecinas}
-    etiqueta = ((lambda n: f"{n.day} {MESES[n.month - 1][:3]}") if modo == "caso"
-                else (lambda n: {-1: "Anoche", 0: "Hoy", 1: "Mañana"}.get((n - hoy).days, f"{n.day}/{n.month}")))
+    etiqueta = _etiqueta(hoy, caso)
     out = []
     for n in claves:
-        idx = N[n]; cuando = nombre(n); cerca = [m for m in vecinas if abs((m - n).days) <= 1]
+        idx = N[n]; cuando = nombre(n); cerca = ventana[n]
         T = Y[idx, ..., 1] - 273.15 - SESGO[None]; Tg = G[idx, ..., 1] - 273.15
         ev, muni = {}, {}
         for p, f in COMBOS:
@@ -142,7 +160,9 @@ def datos(modo, fecha):
     with _candado:
         c = _cache.get((modo, fecha))
         if c and (modo == "caso" or time.time() - c[0] < 3 * 3600): return c[1]
-        t0 = time.time(); d = obtener(modelo(), fecha=fecha)
+        t0 = time.time(); d = obtener(modelo(), fecha=fecha, horas=HORAS_VIVO)
+        if not fecha and H.hora_lima(d["times"][-1]) < ahora_lima() + timedelta(hours=HORAS_VIVO - 8):
+            d = obtener(modelo(), horas=HORAS_VIVO, refresco_h=0)     # la descarga guardada era más corta: se pide otra vez
         cuerpo = json.dumps(_armar(modo, fecha, d), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         _cache[(modo, fecha)] = (time.time(), cuerpo, d)
         print(f"Pronóstico listo ({modo}{' ' + fecha if fecha else ''}) en {time.time() - t0:.0f} s", flush=True)
@@ -169,13 +189,12 @@ def punto(q):
     """Evaluación de una celda elegida en el relieve, para todos los perfiles y todas las noches del modo."""
     d, N = _crudo(q.get("modo"), q.get("fecha")); s = lugar(q["fila"], q["columna"]); hoy = ahora_lima().date(); ev = {}
     caso = q.get("modo") == "caso"; dia = lambda clave: datetime.strptime(clave, "%Y-%m-%d").date()
-    etiqueta = ((lambda n: f"{n.day} {MESES[n.month - 1][:3]}") if caso
-                else (lambda n: {-1: "Anoche", 0: "Hoy", 1: "Mañana"}.get((n - hoy).days, f"{n.day}/{n.month}")))
+    etiqueta = _etiqueta(hoy, caso); todas = sorted(dia(c) for c in N)
     E = {clave: {(p, f): H.evaluar(d["Y"], d["G"], d["times"], idx, s, p, f) for p, f in COMBOS} for clave, idx in N.items()}
     for clave in N:
-        n = dia(clave); cerca = [c for c in N if abs((dia(c) - n).days) <= 1]
-        cuando = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche"}.get((n - hoy).days, "Esa noche")
-        ev[clave] = {f"{p}|{f}": _compacto(E[clave][(p, f)], s, cuando, _tendencia({dia(c): E[c][(p, f)] for c in cerca}, etiqueta))
+        n = dia(clave); cerca = _otras_noches(todas, n, hoy, caso)
+        cuando = CUANDO.get((n - hoy).days, "Esa noche")
+        ev[clave] = {f"{p}|{f}": _compacto(E[clave][(p, f)], s, cuando, _tendencia({m: E[str(m)][(p, f)] for m in cerca}, etiqueta))
                      for p, f in COMBOS}
     return dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"],
                 lat=round(s["lat"], 3), lon=round(s["lon"], 3), ev=ev)

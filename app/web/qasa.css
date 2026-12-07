@@ -331,6 +331,7 @@ i.punto.verde, .pie-mapa i.f-verde { background: #2f9e62; border-radius: 50%; }
 .tira i.r { height: 22px; background: var(--c-rojo); }
 .tira i.ahora { outline: 2px solid var(--tinta); outline-offset: 1px; }
 
+.otras-noches { display: grid; gap: 8px; }
 .tendencia { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .tendencia > * { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 64px; padding: 8px 4px; border-radius: var(--radio); background: var(--sup);
                  border: 1px solid var(--borde); color: var(--tinta); }
