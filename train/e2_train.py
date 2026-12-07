@@ -452,7 +452,7 @@ def kaggle_plan_v12():
     kaggle_variantes('v12', {k: T + v for k, v in {
         'rec': ('--rec', '60'), 'drop25': ('--drop', '0.25'), 'wd2': ('--wd', '0.2'), 'mixup1': ('--mixup', '1.0'), 'ph12': ('--ph', '12'),
         'deriv': ('--deriv',), 'xdrop': ('--xdrop', '0.2'), 'xT': ('--xmask', '0,1,0,0', '--vw', '0,1,0,0'),
-        'xUV': ('--xmask', '0,0,1,1', '--vw', '0,0,1,1'), 'xRH': ('--xmask', '1,0,1,1', '--vw', '1,0,0,0'), 'largo': ('--epochs', '40')}.items()})
+        'xUV': ('--xmask', '0,0,1,1', '--vw', '0,0,1,1'), 'xRH': ('--xmask', '1,0,1,1', '--vw', '1,0,0,0'), 'o1': ('--offs=-1,0,1',), 'largo': ('--epochs', '40')}.items()})
 
 
 def kaggle_plan_r2():
