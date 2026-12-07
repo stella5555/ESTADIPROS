@@ -154,6 +154,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .reporte { display: grid; gap: 6px; margin-bottom: 6px; }
 .reporte button { padding: 9px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.09); border: 1px solid var(--borde); font-weight: 700; text-align: left; font-size: 0.84rem; }
 .reporte button:hover { background: rgba(255, 255, 255, 0.18); }
+.reporte button:disabled { opacity: 0.6; cursor: wait; }
+.rep-ok { color: var(--verde) !important; font-weight: 600; }
+.rep-meta { color: var(--tenue); font-size: 0.78em; }
 
 .cuentas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
 .cuentas label { font-size: 0.74rem; color: var(--tenue); display: grid; gap: 3px; }

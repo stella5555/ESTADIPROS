@@ -45,6 +45,7 @@ SESGO = np.vectorize(lambda a: H.error_modelo(a)[0])(DEM)      # sesgo de la mí
 COMBOS = [(p, f) for p, d in H.PERFILES.items() for f in d["fases"]]
 
 _candado = threading.Lock()
+_candado_rep = threading.Lock()
 _modelo = None
 _cache = {}      # (modo, fecha) -> (momento, respuesta en JSON, datos crudos)
 
@@ -153,10 +154,21 @@ def punto(q):
 
 def guardar_reporte(r):
     d, N = _crudo(r.get("modo"), r.get("fecha"))
-    s = lugar(r["fila"], r["columna"]) if r.get("fila") is not None else SECTORES[int(r["sector"])]
-    e = H.evaluar(d["Y"], d["G"], d["times"], N[r["noche"]], s, r["perfil"], r["fase"])
+    s = lugar(r["fila"], r["columna"]) if r.get("fila") is not None and r.get("columna") is not None else SECTORES[int(r["sector"])]
+    noche = str(r["noche"])
+    idx = N.get(noche)
+    if idx is None:
+        idx = next(iter(N.values()))
+    e = H.evaluar(d["Y"], d["G"], d["times"], idx, s, r["perfil"], r["fase"])
     hubo = "sí" if r.get("hubo") == "sí" else "no"; dano = r.get("dano") if r.get("dano") in ("ninguno", "leve", "fuerte") else "ninguno"
-    H.guardar_reporte(e, r["noche"], hubo, dano, str(r.get("comentario", ""))[:200])
+    with _candado_rep:
+        H.guardar_reporte(e, noche, hubo, dano, str(r.get("comentario", ""))[:200])
+        return [x for x in H.leer_reportes() if x["noche"] == noche]
+
+
+def leer_reportes(noche=None):
+    with _candado_rep:
+        return [r for r in H.leer_reportes() if not noche or r["noche"] == noche]
 
 
 class Manejador(BaseHTTPRequestHandler):
@@ -184,7 +196,7 @@ class Manejador(BaseHTTPRequestHandler):
             if u.path == "/api/datos": return self._enviar(datos(q.get("modo"), q.get("fecha")))
             if u.path == "/api/punto": return self._json(punto(q))
             if u.path == "/api/reportes":
-                return self._json([r for r in H.leer_reportes() if not q.get("noche") or r["noche"] == q["noche"]])
+                return self._json(leer_reportes(q.get("noche")))
             ruta = (WEB / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))).resolve()
             if WEB.resolve() not in ruta.parents or not ruta.is_file(): return self._json(dict(error="no existe"), 404)
             return self._enviar(ruta.read_bytes(), TIPOS.get(ruta.suffix, "application/octet-stream"))
@@ -196,7 +208,7 @@ class Manejador(BaseHTTPRequestHandler):
         try:
             cuerpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
             if urlparse(self.path).path == "/api/reporte":
-                guardar_reporte(cuerpo); return self._json(dict(ok=True))
+                return self._json(dict(ok=True, reportes=guardar_reporte(cuerpo)))
             return self._json(dict(error="no existe"), 404)
         except Exception as ex:
             print("Error:", repr(ex), flush=True)

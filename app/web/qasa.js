@@ -358,8 +358,9 @@ function alCambiarNoche() {
   cargarReportes(); pintar(); ponerHora(S.hora);
 }
 async function cargarReportes() {
-  try { S.reportes = await (await fetch('/api/reportes?noche=' + nocheActual().clave)).json(); } catch (e) { S.reportes = []; }
-  if (S.vista === 'muni') pintar();
+  const n = nocheActual(); if (!n) { S.reportes = []; return; }
+  try { S.reportes = await (await fetch('/api/reportes?noche=' + encodeURIComponent(n.clave))).json(); } catch (e) { S.reportes = []; }
+  if (S.vista === 'muni' || S.subtab === 'reporte') pintar();
 }
 
 function ponerHora(h) {
@@ -550,13 +551,18 @@ function subtabContenido(e, n, p, f, ganado) {
       <p id="conviene"></p>`;
   }
   if (S.subtab === 'reporte') {
+    const loc = lugar().nombre, propios = S.reportes.filter(r => r.sector === loc);
+    const ultimoRep = propios[propios.length - 1];
+    const estadoRep = ultimoRep
+      ? `<p class="rep-ok">✅ Guardado en el servidor para <b>${esc(loc)}</b> (${propios.length} ${propios.length === 1 ? 'reporte' : 'reportes'}): ${ultimoRep.hubo_helada === 'sí' ? (ultimoRep.dano !== 'ninguno' ? 'sí heló y hubo daño' : 'sí heló, sin daño') : 'no heló'}. Ya aparece en Municipio.</p>`
+      : '<p>Tu respuesta se guarda en el servidor, le llega al municipio y ayuda a afinar el margen de la alerta.</p>';
     return `
       <div class="reporte">
-        <button data-rep="sí|fuerte">❄️ Sí heló y hubo daño</button>
-        <button data-rep="sí|ninguno">🌬️ Sí heló, pero sin daño</button>
-        <button data-rep="no|ninguno">✅ No heló</button>
+        <button type="button" data-rep="sí|fuerte">❄️ Sí heló y hubo daño</button>
+        <button type="button" data-rep="sí|ninguno">🌬️ Sí heló, pero sin daño</button>
+        <button type="button" data-rep="no|ninguno">✅ No heló</button>
       </div>
-      <p>Tu respuesta le llega al municipio y ayuda a afinar el margen de la alerta.</p>`;
+      ${estadoRep}`;
   }
   const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
   const tira = serie.map((v, i) => {
@@ -638,8 +644,14 @@ function pintarMuni() {
       <span class="val">${num(ganado ? e.st : e.tmin)} °C<span>${e.p} % · ${esc(e.hmin)}</span></span></li>`;
   }).join('');
   const reps = S.reportes.length
-    ? S.reportes.slice().reverse().map(r => `<div class="rep"><b>${esc(r.sector)}</b> · ${r.hubo_helada === 'sí' ? (r.dano !== 'ninguno' ? 'heló y hubo daño' : 'heló, sin daño') : 'no heló'} · el modelo dio ${esc(r.tmin_modelo)} °C</div>`).join('')
-    : '<p class="vacio">Todavía no hay reportes de esta noche. Aparecen aquí cuando un agricultor responde “¿Heló en tu chacra?”.</p>';
+    ? S.reportes.slice().reverse().map(r => {
+        const txt = r.hubo_helada === 'sí' ? (r.dano !== 'ninguno' ? '❄️ heló y hubo daño' : '🌬️ heló, sin daño') : '✅ no heló';
+        const hora = (r.registrado || '').slice(11, 16);
+        const perf = r.perfil && S.malla.perfiles[r.perfil] ? S.malla.perfiles[r.perfil].nombre.toLowerCase() : '';
+        const meta = [perf, hora].filter(Boolean).join(' · ');
+        return `<div class="rep"><b>${esc(r.sector)}</b> · ${txt} · modelo ${esc(r.tmin_modelo)} °C${meta ? ` <span class="rep-meta">(${esc(meta)})</span>` : ''}</div>`;
+      }).join('')
+    : '<p class="vacio">Todavía no hay reportes de esta noche. Aparecen aquí cuando un agricultor responde “📝 ¿Heló?”.</p>';
   $('#panel').innerHTML = fichas(false) + `
     <h2>${esc(n.nombre)} · ${ss.length} sectores</h2>
     <div class="conteo">
@@ -849,13 +861,19 @@ document.addEventListener('click', async ev => {
   else if (d.fase) { S.fase = d.fase; recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora); }
   else if (d.rep) {
     const [hubo, dano] = d.rep.split('|'), n = nocheActual();
+    document.querySelectorAll('[data-rep]').forEach(x => { x.disabled = true; });
     try {
       const r = await fetch('/api/reporte', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ modo: S.modo, fecha: S.datos.fecha, noche: n.clave, sector: S.sector, fila: S.punto ? S.punto.fila : null, columna: S.punto ? S.punto.columna : null,
                                perfil: S.perfil, fase: S.fase, hubo, dano }) });
-      if (!r.ok) throw new Error();
-      aviso('Gracias. Tu reporte ya lo ve el municipio.'); cargarReportes();
+      const res = await r.json();
+      if (!r.ok || !res.ok) throw new Error(res.error || 'error');
+      if (Array.isArray(res.reportes)) S.reportes = res.reportes;
+      else await cargarReportes();
+      pintar();
+      aviso('Gracias. Tu reporte se guardó y ya aparece en Municipio.');
     } catch (e) { aviso('No se pudo enviar el reporte. Inténtalo otra vez.'); }
+    finally { document.querySelectorAll('[data-rep]').forEach(x => { x.disabled = false; }); }
   }
 });
 $('#btnDatos').addEventListener('click', () => { S.modo = S.modo === 'caso' ? 'vivo' : 'caso'; cargarDatos(); });
