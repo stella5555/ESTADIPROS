@@ -57,7 +57,7 @@ def revisar():
                         assert e["horas_riesgo"] == 0
                     else:
                         assert e["inicio"] <= e["fin"]
-                    if e["color"] == "rojo":
+                    if e["color"] != "verde":                   # una alerta nunca muestra "0 horas de riesgo"
                         assert e["horas_riesgo"] >= 1
                     assert 0 <= e["horas_bajo_0"] <= len(IDX)
                     assert (e["horas_bajo_0"] > 0) == (round(e["tmin"], 1) <= 0)

@@ -201,7 +201,8 @@ def evaluar(Y, G, times, idx, sector, perfil, fase, margen=None):
     fin = horas[int(bajo[-1])] if len(bajo) else horas[k]
     Tc = T - sesgo; kT = int(Tc.argmin()); rh_fria = float(np.clip(Y[idx[kT], i, j, 0], 0, 100))
     tipo, escarcha = tipo_helada(float(Tc[kT]), rh_fria)
-    extra = dict(fin=fin, horas_riesgo=int(len(bajo)), horas_bajo_0=int((np.round(Tc, 1) <= 0).sum()),
+    # Con ámbar justo en el borde (riesgo de 15 %) ninguna hora entra en "bajo": cuenta al menos la más fría, que es donde "empieza".
+    extra = dict(fin=fin, horas_riesgo=max(int(len(bajo)), 0 if color == "verde" else 1), horas_bajo_0=int((np.round(Tc, 1) <= 0).sum()),
                  tipo_helada=tipo, punto_escarcha=escarcha, rh_fria=rh_fria)
     return dict(**extra, sector=sector["sector"], provincia=sector["provincia"], altura=sector["altura_celda_m"], perfil=perfil, fase=fase,
                 color=color, prob=prob, prob_fuerte=prob_fuerte, umbral=umbral, critico=f["critico"], margen=margen,
