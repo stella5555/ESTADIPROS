@@ -587,7 +587,11 @@ function pintarChacra() {
   const todoVerde = S.modo === 'vivo' && n.ev[S.perfil + '|' + S.fase].every(x => x.c === 'verde');
   const escenaHtml = window.QASA_ARTE.escenaChacra({ perfil: S.perfil, riesgo: e.c, protegido });
 
-  $('#panel').innerHTML = fichas(true) + `
+  const avisoLimite = S.modo === 'vivo'
+    ? '<p class="nota-limite">Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</p>'
+    : '';
+
+  $('#panel').innerHTML = fichas(true) + avisoLimite + `
     <div class="chacra-caja">
       <div class="chacra-barra">
         <div id="chacraChip" class="chacra-chip">🌙 –</div>
@@ -661,7 +665,10 @@ function pintarMuni() {
         return `<div class="rep"><b>${esc(r.sector)}</b> · ${txt} · modelo ${esc(r.tmin_modelo)} °C${meta ? ` <span class="rep-meta">(${esc(meta)})</span>` : ''}</div>`;
       }).join('')
     : '<p class="vacio">Todavía no hay reportes de esta noche. Aparecen aquí cuando un agricultor responde “📝 ¿Heló?”.</p>';
-  $('#panel').innerHTML = fichas(false) + `
+  const avisoLimite = S.modo === 'vivo'
+    ? '<p class="nota-limite">Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</p>'
+    : '';
+  $('#panel').innerHTML = fichas(false) + avisoLimite + `
     <h2>${esc(n.nombre)} · ${ss.length} sectores</h2>
     <div class="conteo">
       <div class="rojo"><b>${cta('rojo')}</b><span>en rojo</span></div><div class="ambar"><b>${cta('ambar')}</b><span>en ámbar</span></div>

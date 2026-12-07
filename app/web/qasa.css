@@ -43,6 +43,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .noches { display: flex; gap: 5px; }
 .noches button { flex: 1; padding: 5px 6px; border-radius: 9px; font-size: 0.78rem; font-weight: 600; color: var(--tenue); background: rgba(255, 255, 255, 0.05); border: 1px solid transparent; }
 .noches button.on { color: var(--tinta); border-color: var(--borde); background: rgba(255, 255, 255, 0.14); }
+.nota-limite { margin: 0; padding: 0 2px; font-size: 0.72rem; line-height: 1.25; color: var(--tenue); opacity: 0.9; }
 
 /* Escena de la Chacra Viva */
 .chacra-caja {
