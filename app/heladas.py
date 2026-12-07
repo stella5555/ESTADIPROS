@@ -177,13 +177,19 @@ def ranking(Y, G, times, idx, sectores, perfil, fase, margen=None):
 # Mensajes (plantillas fijas en app/datos/mensajes.json) y WhatsApp
 # ---------------------------------------------------------------------------
 def _num(x):
-    return f"{x:.1f}".replace("-", "−")
+    t = f"{x:.1f}"
+    return "0.0" if t == "-0.0" else t.replace("-", "−")      # nunca "−0.0 °C": la ficha de la app muestra 0.0
+
+
+def _sobre_cero(tmin):
+    """¿La mínima del aire queda sobre 0 °C tal como se muestra (un decimal)? Decide entre "HELADA" y "helada en la hoja"."""
+    return round(tmin, 1) > 0
 
 
 def mensaje(e, idioma="es"):
     p = PERFILES[e["perfil"]]; tipo = p["tipo"]
     clave = f"{tipo}_{e['color']}"
-    if tipo == "cultivo" and e["color"] in ("rojo", "ambar") and e["tmin"] > 0:
+    if tipo == "cultivo" and e["color"] in ("rojo", "ambar") and _sobre_cero(e["tmin"]):
         clave_hoja = f"{clave}_hoja"
         if clave_hoja in MENSAJES[idioma]:
             clave = clave_hoja
@@ -218,7 +224,7 @@ PASOS = {
 def titular(e):
     """(título, orden) en pocas palabras, para la tarjeta principal."""
     p = PERFILES[e["perfil"]]; clave = e["color"]
-    if p["tipo"] == "cultivo" and clave in ("rojo", "ambar") and e["tmin"] > 0:
+    if p["tipo"] == "cultivo" and clave in ("rojo", "ambar") and _sobre_cero(e["tmin"]):
         clave = f"{clave}_hoja"
     t, o = TITULARES[(p["tipo"], clave)]
     return t, o.format(cultivo=p["nombre"].lower(), hora_limite=hora_12(e["limite"]))
