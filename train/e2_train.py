@@ -79,6 +79,8 @@ def main():
     ap.add_argument('--rec', type=float, default=0.0)     # días: peso exp(-antigüedad / rec) a las horas del train (lo reciente se parece más a julio)
     ap.add_argument('--k3', type=float, default=1.0)      # peso extra en la pérdida de las horas que evalúa Kaggle (00, 03, ..., 21 UTC)
     ap.add_argument('--deriv', action='store_true')       # dos canales más del GFS: presión de vapor (humedad absoluta) y rapidez del viento
+    ap.add_argument('--ic', action='store_true')          # suma a la ventana el GFS de la primera hora del mismo día UTC (el WRF arranca cada día a las 00 UTC desde el GFS)
+    ap.add_argument('--bh', action='store_true')          # canales relieve x hora: vector de bajada (fino y suave) y orientación, por seno y coseno de la hora (pide --topo)
     ap.add_argument('--xmask', default='')                # qué variables del GFS entran, p. ej. 0,1,0,0 = solo T (red especialista; se combina con --vw)
     ap.add_argument('--xdrop', type=float, default=0.0)   # al entrenar, apaga cada variable del GFS con esta probabilidad (que la red no dependa de cruces entre variables)
     ap.add_argument('--vw', default='')                   # pesos de RH,T,U,V en la pérdida, p. ej. 0.5,0.5,1.5,1.5 (red especialista en viento)
@@ -107,6 +109,9 @@ def main():
     if a.trn_end: trn = trn & (ttr < a.trn_end)
     htr, hte = hour(ttr), hour(tte)
     Wtr, Wte = windows(ttr), windows(tte)
+    if a.ic:
+        prim = lambda tt: pd.Series(np.arange(len(tt))).groupby(pd.Series(tt).str[:8].values).transform('min').values
+        Wtr, Wte = np.c_[Wtr, prim(ttr)], np.c_[Wte, prim(tte)]
 
     clim = np.stack([Ytr[trn][htr[trn] == k].mean(0) for k in range(24)]).astype(np.float32)
     mu = Xtr[trn].mean((0, 1, 2)); sd = Xtr[trn].std((0, 1, 2))
@@ -139,7 +144,7 @@ def main():
     glat, glon = st['gfs_lats'], st['gfs_lons']
     gy = (LAT - glat[0]) / (glat[-1] - glat[0]) * 2 - 1; gx = (LON - glon[0]) / (glon[-1] - glon[0]) * 2 - 1
     GRID = torch.tensor(np.stack([gx, gy], -1)[None], dtype=torch.float32, device=DEV)
-    CIN = len(OFFS) * NV + 2
+    CIN = Wtr.shape[1] * NV + 2
 
     # Base que la red corrige: climatología por hora (anom) o GFS interpolado + residuo medio por hora (res).
     # 'res' sigue al GFS cuando cambia la estación (julio queda fuera del rango del train).
@@ -185,7 +190,7 @@ def main():
             super().__init__()
             s.inp = nn.Conv2d(CIN, 2 * w, 3, padding=1); s.enc = nn.Sequential(*[RB(2 * w) for _ in range(3)])
             s.static = nn.Parameter(torch.zeros(1, 16, 70, 35))
-            s.mix = nn.Conv2d(2 * w + CIN + STAT.shape[1] + 16 + a.ph + (4 if a.topo else 0), w, 1)
+            s.mix = nn.Conv2d(2 * w + CIN + STAT.shape[1] + 16 + a.ph + (4 if a.topo else 0) + (12 if a.bh else 0), w, 1)
             if a.ph: s.ph = nn.Parameter(torch.zeros(24, a.ph, 70, 35))
             if a.hemb:
                 s.he = nn.Embedding(24, 32); s.film = nn.Linear(32, 2 * w); nn.init.zeros_(s.film.weight); nn.init.zeros_(s.film.bias)
@@ -201,6 +206,8 @@ def main():
                 uv = xi[:, C0 + 2:C0 + 4] * SDV + MUV; u, v = uv[:, :1], uv[:, 1:]
                 extra.append(torch.cat([u * DZ[:, 0:1] + v * DZ[:, 1:2], u * DZ[:, 1:2] - v * DZ[:, 0:1],
                                         u * DZ[:, 2:3] + v * DZ[:, 3:4], u * DZ[:, 3:4] - v * DZ[:, 2:3]], 1))
+            if a.bh:   # brisa de valle de día y de ladera abajo de noche; sol según la ladera
+                D = torch.cat([DZ, STAT[:, 2:4]], 1); extra.append(torch.cat([D * torch.sin(ang)[:, None, None, None], D * torch.cos(ang)[:, None, None, None]], 1).float())
             z = torch.cat([F.grid_sample(f, G, align_corners=True), xi, STAT.expand(B, -1, -1, -1), s.static.expand(B, -1, -1, -1)] + extra, 1)
             z = s.mix(z)
             if a.hemb:
@@ -445,13 +452,13 @@ def kaggle_plan_final():
 
 def kaggle_plan_v12():
     """Plan v12: variantes sobre la receta del entrenamiento final ('todo' de v10: 0.3887 con 2 semillas · 0.2814 a 1 mes).
-    Regularización, calendario más largo, peso a lo reciente, dos canales derivados del GFS y, por lo que mostró el ridge (E21),
+    Regularización, calendario más largo, entradas que ayudaron al ridge en E24 (deriv: presión de vapor y rapidez del viento;
+    ic: el GFS de la primera hora del día), relieve x hora explícito (bh) y, por lo que mostró el ridge (E21),
     redes que no cruzan variables: apagar variables al azar (xdrop) y especialistas que solo ven lo suyo (xT, xUV, xRH; en esas
     solo vale el RMSE relativo de su variable, no el score)."""
     T = tuple(FINAL['extra'])
     kaggle_variantes('v12', {k: T + v for k, v in {
-        'rec': ('--rec', '60'), 'drop25': ('--drop', '0.25'), 'wd2': ('--wd', '0.2'), 'mixup1': ('--mixup', '1.0'), 'ph12': ('--ph', '12'),
-        'deriv': ('--deriv',), 'xdrop': ('--xdrop', '0.2'), 'xT': ('--xmask', '0,1,0,0', '--vw', '0,1,0,0'),
+        'deriv': ('--deriv',), 'ic': ('--ic',), 'derivic': ('--deriv', '--ic'), 'bh': ('--bh',), 'drop25': ('--drop', '0.25'), 'wd2': ('--wd', '0.2'), 'xdrop': ('--xdrop', '0.2'), 'xT': ('--xmask', '0,1,0,0', '--vw', '0,1,0,0'),
         'xUV': ('--xmask', '0,0,1,1', '--vw', '0,0,1,1'), 'xRH': ('--xmask', '1,0,1,1', '--vw', '1,0,0,0'), 'o1': ('--offs=-1,0,1',), 'largo': ('--epochs', '40')}.items()})
 
 
