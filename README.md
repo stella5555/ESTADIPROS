@@ -6,15 +6,15 @@ Qasa ("helada" en quechua) le dice al agricultor o ganadero de altura de Áncash
 
 Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóstico global GFS (celdas de 27 km) en un mapa de 3 km de temperatura, humedad y viento para la Cordillera Blanca.
 
-![Qasa: el relieve de la Cordillera Blanca en 3D con la helada de la noche y la orden para el agricultor](docs/qasa.png)
+![Qasa: la chacra dibujada, la alpaca guía con la orden para el agricultor y el relieve de la Cordillera Blanca en 3D con la helada de la noche](docs/qasa_chacra.png)
 
-- **Integrantes:** [PENDIENTE: nombres de los integrantes]
+- **Integrantes:** Hilary Penelope Cruz, Yuriko Paucar Diaz [PENDIENTE: confirmar los nombres completos y agregar a quien falte]
 - **Video pitch:** [PENDIENTE: link]
 - **Reporte del producto:** [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md)
 
 ## Cómo correr la app en local
 
-Necesitas Python 3.10 o superior y conexión a internet (la app baja el GFS de Open-Meteo). No hace falta GPU.
+Necesitas Python 3.10 o superior, conexión a internet (la app baja el GFS de Open-Meteo) y unos 3 GB libres en disco (librerías, pesos y data). No hace falta GPU.
 
 ```bash
 # 1. Clonar el repositorio (incluye los pesos del modelo en models/)
@@ -35,28 +35,50 @@ unzip hackathon-ia-pucp-2026.zip -d data/
 python app/servidor.py
 ```
 
-La app se abre sola en `http://localhost:8000`. Para verla también en un celular conectado al mismo wifi, usa `python app/servidor.py --host 0.0.0.0` y abre en el celular `http://<IP de la laptop>:8000`.
+La terminal dice `Qasa está en http://localhost:8000` y la app se abre sola en el navegador. El primer arranque tarda cerca de un minuto, porque la app ajusta las regresiones ridge con `train.npz` y baja el GFS. Las dos cosas quedan en caché y después carga en pocos segundos. Un pronóstico de 24 horas tarda unos 7 segundos en la CPU de una laptop.
 
-- El paso 3 también se puede hacer a mano: baja los archivos desde la pestaña *Data* de la competencia y déjalos en `data/`. La app usa `static.npz` (el relieve) y `train.npz`.
-- El primer arranque tarda cerca de un minuto, porque la app ajusta las regresiones ridge con `train.npz` y baja el GFS. Las dos cosas quedan en caché y después carga en pocos segundos.
-- Un pronóstico de 24 horas tarda unos 7 segundos en la CPU de una laptop.
+Sobre el paso 3:
+
+- La API de Kaggle pide tu token (`kaggle.json`) y haber aceptado las reglas de la competencia. Si no la usas, baja los archivos a mano desde la pestaña *Data* de la competencia y déjalos en `data/`.
+- La app solo necesita `data/static.npz` (el relieve) y `data/train.npz`.
+- En Windows, PowerShell no tiene `unzip`: usa `Expand-Archive hackathon-ia-pucp-2026.zip -DestinationPath data`.
+
+Si algo no sale:
+
+| Qué ves | Qué hacer |
+|---|---|
+| Un error que menciona `static.npz` o `train.npz` | Falta la data en `data/` (paso 3) |
+| "No se pudo leer el pronóstico" en la pantalla | Revisa la conexión a internet y recarga la página |
+| El puerto 8000 está ocupado | `python app/servidor.py --puerto 8010` |
+| PowerShell no deja activar el entorno | Sáltate la activación: `.venv\Scripts\python -m pip install -r requirements.txt` y luego `.venv\Scripts\python app\servidor.py` |
+
+Para verla también en un celular conectado al mismo wifi, usa `python app/servidor.py --host 0.0.0.0` y abre en el celular `http://<IP de la laptop>:8000`. Por wifi, el navegador del celular no permite "Usar mi ubicación": eso solo funciona en `localhost` o con HTTPS.
+
+Probado el 6 de diciembre de 2026 en un clon limpio, en Windows 11 con Python 3.12, torch 2.15, numpy 2.5 y pandas 2.2.3: el primer pronóstico estuvo listo en 64 segundos.
 
 ## Qué vas a ver
 
-Una sola pantalla: el relieve de la Cordillera Blanca en 3D, con la helada de la noche pintada encima, y una tarjeta con la respuesta.
+La primera vez, Qasa pregunta dónde está tu chacra y qué quieres proteger. Después todo pasa en una sola pantalla: a un lado, la respuesta; al otro, el relieve de la Cordillera Blanca en 3D con la helada de la noche pintada encima.
 
 | Vista | Para quién | Qué decide |
 |---|---|---|
-| **Mi chacra** | Quien cuida papa, maíz o crías de alpaca u ovino | Si protege esta noche y antes de qué hora. Elige su sector, o toca el lugar exacto de su chacra en el relieve, y qué protege. Recibe la orden en grande, los pasos, la noche hora por hora, el aviso en voz alta y el mensaje para WhatsApp en español y en quechua |
-| **Municipio** | Quien reparte frazadas, kits veterinarios y heno | A qué sectores manda ayuda primero. Ve los sectores ordenados por riesgo, los reportes "¿heló en tu chacra?" que enviaron los agricultores y el mensaje para las brigadas |
+| **Mi chacra** | Quien cuida papa, maíz o crías de alpaca u ovino | Si protege esta noche y antes de qué hora. Ve su chacra dibujada: la papa se escarcha a la hora en que hiela, la cría entra al cobertizo y la alpaca guía se abriga según el riesgo. Recibe la orden en grande, el aviso en voz alta y el mensaje para WhatsApp en español y en quechua |
+| **Municipio** | Quien reparte frazadas, kits veterinarios y heno | A qué sectores manda ayuda primero y qué manda. Filtra por provincia y ve los sectores ordenados por riesgo, los reportes "¿Heló?" que enviaron los agricultores y el mensaje para las brigadas |
 
-- **Toca cualquier punto del relieve** y Qasa responde para esa celda de 3 km, aunque no sea un pueblo de la lista.
-- **¿Me conviene proteger?** El agricultor pone cuánto le cuesta proteger y cuánto perdería. Qasa le dice si esta noche le sale a cuenta, con el riesgo de su chacra.
-- **El botón ▶** reproduce la noche hora por hora: se ve cómo el frío baja desde la puna.
-- **Qasa · 3 km / Global · 27 km** cambia entre nuestro modelo y el pronóstico global solo, sobre el mismo relieve.
-- **Hoy · en vivo / Noche real** cambia entre el GFS de hoy y la noche del 28 de julio de 2024. En diciembre casi no hiela en la zona, así que la noche real muestra la app con alertas de verdad.
-- **El botón ?** explica cómo funciona, cuánto acierta el modelo y sus límites.
-- El relieve se gira arrastrando y se acerca con la rueda o con dos dedos.
+![Vista Municipio: los sectores de la provincia de Recuay ordenados por riesgo, con qué enviar a los tres primeros](docs/qasa_municipio.png)
+
+Un recorrido de dos minutos:
+
+1. **Elige tu chacra.** Busca tu pueblo, toca **Usar mi ubicación** o toca el lugar exacto en el relieve: Qasa responde para esa celda de 3 km, aunque no sea un pueblo de la lista.
+2. **Pasa a una noche con helada.** El botón **Hoy · en vivo** cambia a **Noche real · 28 jul 2024**. En diciembre casi no hiela en la zona, así que la noche real muestra la app con alertas de verdad. La primera vez tarda cerca de un minuto.
+3. **Arrastra la luna** para recorrer la noche hora por hora. El botón ▶ hace lo mismo solo.
+4. **Arrastra la manta** sobre la chacra para marcar "protegí mi chacra".
+5. **¿Por qué en mi chacra?** muestra la altura de tu chacra y las dos cifras lado a lado: la del pronóstico global de 27 km y la de Qasa a 3 km. El botón **Qasa · 3 km / Global · 27 km** hace la misma comparación sobre el relieve.
+6. **Costo** responde "¿me conviene proteger?": pones cuánto te cuesta proteger y cuánto perderías.
+7. **¿Heló?** guarda tu reporte de la mañana siguiente. Pasa a **Municipio** y lo verás ahí.
+8. **Más usos** muestra la misma celda con otros perfiles (chuño, guías de montaña, transporte, quemas y fumigación), y **?** explica cómo funciona, cuánto acierta el modelo y sus límites.
+
+El relieve se gira arrastrando y se acerca con la rueda o con dos dedos.
 
 ## Cómo usa el modelo
 
@@ -75,9 +97,11 @@ App                                       app/servidor.py + app/web/ (HTML y Jav
 ```
 
 - El modelo es **el mismo de la submission de Kaggle**: mismas redes, mismos ridges y mismos pesos de mezcla. Con el GFS de julio de 2024, la app devuelve la misma predicción que la submission (diferencia máxima de 0.0001).
-- El GFS de Open-Meteo es solo la **entrada** del modelo. El modelo se entrenó únicamente con la data oficial y no se reentrena con los reportes de los usuarios: esos reportes solo ajustan el margen de la alerta y arman el mapa de daños del municipio.
+- El GFS de Open-Meteo es solo la **entrada** del modelo. El modelo se entrenó únicamente con la data oficial y no se reentrena con los reportes de los usuarios: esos reportes arman el mapa de daños del municipio y servirán para ajustar el margen de la alerta (ese ajuste todavía no es automático).
 
 ## El modelo
+
+[PENDIENTE: actualizar esta sección, el diagrama de arriba y `models/` cuando se congele el modelo final. Hoy describen E13, que es el modelo que carga la app. El último envío a Kaggle es E15, con 0.50810 en el leaderboard público.]
 
 | | |
 |---|---|
@@ -101,6 +125,7 @@ El historial de experimentos, con el score local y el público de cada uno, est�
 ├── REPORTE_PRODUCTO.md          ← las 6 preguntas del reporte
 ├── EXPERIMENTOS.md              ← registro de experimentos del modelo
 ├── requirements.txt
+├── docs/                        ← capturas de la app, guion del video y checklist de entrega
 ├── data/                        ← data oficial de Kaggle (no se sube)
 ├── train/
 │   ├── submission_notebook.ipynb   ← notebook reproducible de la submission
@@ -113,7 +138,7 @@ El historial de experimentos, con el score local y el público de cada uno, est�
 │   └── E{6,7,8,9}full_s{0..4}.pt   ← pesos de las 20 redes
 └── app/
     ├── servidor.py              ← servidor local de la app (solo biblioteca estándar de Python)
-    ├── web/                     ← la interfaz: relieve 3D, tarjeta de decisión y vista del municipio
+    ├── web/                     ← la interfaz: chacra viva, relieve 3D y vista del municipio
     ├── modelo_final.py          ← carga el modelo de Kaggle
     ├── pronostico.py            ← GFS en vivo o de una fecha pasada, con caché
     ├── heladas.py               ← umbrales, probabilidad, semáforo y mensajes
@@ -124,9 +149,10 @@ El historial de experimentos, con el score local y el público de cada uno, est�
 ## Límites que conviene saber
 
 - El modelo predice la temperatura del aire a 2 m en celdas de 3 km. Sobre la hoja puede hacer más frío, y por eso el umbral lleva un margen.
-- Se entrenó con datos de febrero a junio de 2024. Fuera de esos meses esperamos más error.
-- Los umbrales de papa y maíz vienen de la FAO (tabla 4.5 de *Frost Protection*). El de las crías es provisional.
+- Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca. Fuera de esos meses esperamos más error, y la app lo avisa en modo en vivo.
+- Los umbrales de papa y maíz vienen de la FAO (tabla 4.5 de *Frost Protection*). El de las crías es provisional y los de "Más usos" son ilustrativos.
 - Las plantillas en quechua ancashino están en borrador, a la espera de la revisión de un hablante.
+- Todavía no lo probamos con agricultores ni con un municipio.
 
 ## Referencia
 
