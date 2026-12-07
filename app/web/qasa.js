@@ -448,13 +448,13 @@ function filasMuni(n) {
   const ss = S.malla.sectores, evs = muniEvaluaciones(n), prioridad = ordenRiesgo(evs).filter(k => !S.provincia || ss[k].provincia === S.provincia);
   const puesto = new Map(prioridad.map((k, i) => [k, i + 1])), ini = k => evs[k].c === 'verde' ? 99 : n.horas.indexOf(evs[k].ini);
   const orden = { nombre: (a, b) => ss[a].nombre.localeCompare(ss[b].nombre, 'es'), empieza: (a, b) => ini(a) - ini(b), horas: (a, b) => evs[b].hr - evs[a].hr,
-                  minima: (a, b) => evs[a].valor - evs[b].valor }[S.orden];
+                  minima: (a, b) => evs[a].tmin - evs[b].tmin, sensacion: (a, b) => evs[a].st - evs[b].st }[S.orden];
   return { ss, evs, prioridad, puesto, lista: orden ? prioridad.slice().sort(orden) : prioridad };
 }
 function textoBrigadas(n, m) {
   const cta = c => m.prioridad.filter(k => m.evs[k].c === c).length;
   let txt = `QASA · Defensa Civil${S.provincia ? ' · ' + S.provincia : ''} · ${n.nombre}\n🔴 ${cta('rojo')} en rojo · 🟡 ${cta('ambar')} en ámbar · 🟢 ${cta('verde')} en verde\n`;
-  m.prioridad.slice(0, 3).forEach((k, i) => { const e = m.evs[k], s = m.ss[k]; txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): ${e.esCrias ? 'sensación' : 'mínima'} ${num(e.valor)} °C, desde las ${e.ini} · enviar ${e.envio}\n`; });
+  m.prioridad.slice(0, 3).forEach((k, i) => { const e = m.evs[k], s = m.ss[k]; txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): mínima del aire ${num(e.tmin)} °C, sensación para las crías ${num(e.st)} °C, desde las ${e.ini} · enviar ${e.envio}\n`; });
   return txt.trim();
 }
 
@@ -467,6 +467,8 @@ function pintarMuni() {
   const delCampo = m.prioridad.reduce((t, i) => { const c = campo[ss[i].nombre]; return c ? { h: t.h + c.hechos, r: t.r + c.total, d: t.d + c.dano } : t; }, { h: 0, r: 0, d: 0 });
   const combos = Object.entries(S.malla.perfiles).flatMap(([p, d]) => d.fases.map(f => [`${p}|${f.clave}`, `${d.nombre} · ${sinParentesis(f.nombre)}`]));
   const th = (clave, texto, clase) => `<th class="${clase}" aria-sort="${S.orden === clave ? 'ascending' : 'none'}"><button type="button" data-orden="${clave}" class="${S.orden === clave ? 'on' : ''}" title="Ordenar por esta columna"><span>${texto}</span>${ico('ordenar', 'chico')}</button></th>`;
+  /* La mínima del aire y la sensación de las crías son dos cifras distintas del mismo sector: cada una va en su columna. */
+  const aire = n.ev['papa|floracion'] || Object.values(n.ev)[0], crias = n.ev['crias|recien_nacidas'] || aire;
   const filas = m.lista.map(i => {
     const e = evs[i], s = ss[i], c = campo[s.nombre], sig = nocheSiguiente(e, n), puesto = m.puesto.get(i), riesgo = e.c !== 'verde';
     return `<tr class="${e.c}" data-anexo="${i}" tabindex="0">
@@ -475,7 +477,8 @@ function pintarMuni() {
       <td class="c-riesgo"><span class="chip ${e.c}">${ico(ICO_COLOR[e.c])}${nivelRiesgo(e)} · ${e.p} %</span><small>${e.esCrias ? 'por las crías' : 'por el cultivo'}</small></td>
       <td class="c-noche">${A.tira(e.cs, k)}<small>${riesgo ? `desde las ${esc(e.ini)}` : 'sin horas de riesgo'}</small></td>
       <td class="c-horas"><b>${e.hr} h</b><small>${e.h0} h bajo 0 °C</small></td>
-      <td class="c-min"><b>${num(e.valor)} °C</b><small>${e.esCrias ? `sensación · ${e.viento} km/h` : `a las ${esc(e.hmin)}`}</small></td>
+      <td class="c-min"><b>${num(aire[i].tmin)} °C</b><small>aire · ${esc(aire[i].hmin)}</small></td>
+      <td class="c-sens"><b>${num(crias[i].st)} °C</b><small>crías · viento ${crias[i].viento} km/h</small></td>
       <td class="c-tipo">${riesgo && e.tipo ? `<b>${e.tipo === 'negra' ? 'Negra' : 'Blanca'}</b><small>humedad ${e.rhf} %</small>` : '–'}</td>
       <td class="c-manana">${sig ? `<span class="sig ${sig.c}">${ico(sig.flecha, 'chico')}${num(sig.v)} °C</span><small>${sig.texto}</small>` : '–'}</td>
       <td class="c-campo">${c ? `${c.hechos ? `<span class="marca hecho">${ico('check', 'chico')}${c.hechos}</span>` : ''}${c.helo ? `<span class="marca helo">${ico('copo', 'chico')}${c.helo}</span>` : ''}${!c.hechos && !c.helo ? '<span class="marca">sin helada</span>' : ''}` : '–'}</td>
@@ -506,12 +509,12 @@ function pintarMuni() {
       <thead><tr>
         <th class="c-n" aria-sort="${S.orden === 'riesgo' ? 'ascending' : 'none'}"><button type="button" data-orden="riesgo" class="${S.orden === 'riesgo' ? 'on' : ''}" title="Ordenar por prioridad">N.º</button></th>
         ${th('nombre', 'Sector', 'c-anexo')}<th class="c-riesgo">Riesgo</th>${th('empieza', 'La noche, de 6 p. m. a 7 a. m.', 'c-noche')}
-        ${th('horas', 'Horas de riesgo', 'c-horas')}${th('minima', 'Mínima', 'c-min')}
+        ${th('horas', 'Horas de riesgo', 'c-horas')}${th('minima', 'Mínima del aire', 'c-min')}${th('sensacion', 'Sensación (crías)', 'c-sens')}
         <th class="c-tipo">Tipo de helada</th><th class="c-manana">Noche siguiente</th><th class="c-campo">Del campo</th><th class="c-enviar">Qué enviar</th>
       </tr></thead>
       <tbody>${filas}</tbody>
     </table></div>
-    <p class="nota pie-tabla">Peor caso de cada sector: la mínima del aire para la papa en flor o la sensación con viento para las crías recién nacidas. Toca una fila para ver el detalle y su SMS.</p>
+    <p class="nota pie-tabla">El riesgo es el peor caso de cada sector: la mínima del aire para la papa en flor o la sensación térmica (aire y viento) para las crías recién nacidas. Toca una fila para ver el detalle y su SMS.</p>
   </section>`;
 }
 

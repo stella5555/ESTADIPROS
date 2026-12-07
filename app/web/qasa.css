@@ -451,7 +451,7 @@ details.bloque[open] > summary .ico.chico { transform: rotate(180deg); }
 .tabla td { padding: 7px 6px; vertical-align: middle; border-bottom: 1px solid var(--borde); }
 .tabla td:first-child { padding-left: 12px; }
 .tabla td small { display: block; color: var(--tenue); font-size: .7rem; }
-.c-min small, .c-horas small, .c-tipo small, .c-manana small, .c-noche small { white-space: nowrap; }
+.c-min small, .c-sens small, .c-horas small, .c-tipo small, .c-manana small, .c-noche small { white-space: nowrap; }
 .c-riesgo .chip { font-size: .74rem; padding: 3px 8px; }
 .tabla tbody tr { cursor: pointer; }
 .tabla tbody tr:hover { background: var(--sup-2); }
@@ -461,7 +461,7 @@ details.bloque[open] > summary .ico.chico { transform: rotate(180deg); }
 .tabla tr.ambar td:first-child { box-shadow: inset 5px 0 0 var(--c-ambar); }
 .tabla tr.verde td:first-child { box-shadow: inset 5px 0 0 var(--c-verde); }
 .c-anexo b { font-size: .94rem; }
-.c-min b, .c-horas b { white-space: nowrap; }
+.c-min b, .c-sens b, .c-horas b { white-space: nowrap; }
 td.c-noche { white-space: nowrap; }
 .c-enviar { min-width: 120px; }
 .c-n { width: 1%; }
@@ -497,7 +497,8 @@ td.c-noche { white-space: nowrap; }
 @media (max-width: 719.98px) {
   .tabla, .tabla tbody { display: block; }
   .tabla thead { display: none; }
-  .tabla tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "n anexo riesgo" "noche noche min" "enviar enviar campo";
+  .tabla tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto;
+                    grid-template-areas: "n anexo anexo riesgo" "noche noche noche noche" "min min sens campo" "enviar enviar enviar enviar";
                     align-items: center; gap: 8px 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--borde); }
   .tabla tbody tr.rojo { box-shadow: inset 5px 0 0 var(--c-rojo); }
   .tabla tbody tr.ambar { box-shadow: inset 5px 0 0 var(--c-ambar); }
@@ -507,7 +508,8 @@ td.c-noche { white-space: nowrap; }
   .c-anexo { grid-area: anexo; }
   .c-riesgo { grid-area: riesgo; text-align: right; }
   .c-noche { grid-area: noche; }
-  .c-min { grid-area: min; text-align: right; }
+  .c-min { grid-area: min; padding-right: 8px !important; }
+  .c-sens { grid-area: sens; }
   .c-enviar { grid-area: enviar; min-width: 0; }
   .c-campo { grid-area: campo; text-align: right; font-size: 0; }
   .c-campo .marca { font-size: .78rem; margin: 0 0 0 4px; }
@@ -532,6 +534,7 @@ td.c-noche { white-space: nowrap; }
 }
 @media (min-width: 1180px) and (max-width: 1279.98px) { .c-manana, .c-tipo, .c-horas { display: none; } }
 @media (min-width: 1280px) and (max-width: 1365.98px) { .c-manana, .c-tipo { display: none; } }
+@media (min-width: 1366px) and (max-width: 1499.98px) { .c-manana { display: none; } }
 @media (min-width: 1500px) {
   .tabla { font-size: .83rem; }
   .tabla th, .tabla td { padding-left: 8px; padding-right: 8px; }
