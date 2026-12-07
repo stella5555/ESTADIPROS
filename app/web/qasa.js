@@ -498,7 +498,7 @@ function pintarMuni() {
       <div class="kpi ambar">${ico('alerta')}<b>${cta('ambar')}</b><span>en ámbar</span></div>
       <div class="kpi verde">${ico('ok')}<b>${cta('verde')}</b><span>en verde</span></div>
       <div class="kpi">${ico('reloj')}<b>${primero !== undefined ? esc(evs[primero].ini) : '–'}</b><span>${primero !== undefined ? 'empieza primero: ' + esc(ss[primero].nombre) : 'sin riesgo esta noche'}</span></div>
-      <div class="kpi campo">${ico('campana')}<b>${delCampo.h + delCampo.r}</b><span>avisos del campo · ${delCampo.d} con daño</span></div>
+      <div class="kpi campo">${ico('campana')}<b>${delCampo.h + delCampo.r}</b><span>${delCampo.h + delCampo.r === 1 ? 'aviso' : 'avisos'} del campo · ${delCampo.d} con daño</span></div>
     </div>
     <div class="tabla-caja"><table class="tabla">
       <thead><tr>
