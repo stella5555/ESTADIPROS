@@ -670,7 +670,7 @@ td.c-noche { white-space: nowrap; }
   .modal.lado .hoja { max-width: 520px; height: 100%; max-height: none; border-radius: 0; }
 }
 
-.aviso { position: fixed; left: 50%; bottom: 84px; z-index: 60; transform: translateX(-50%); width: max-content; max-width: min(92vw, 540px); padding: 12px 16px; border-radius: 12px;
+.aviso { position: fixed; left: 50%; bottom: 84px; z-index: 60; pointer-events: none; transform: translateX(-50%); width: max-content; max-width: min(92vw, 540px); padding: 12px 16px; border-radius: 12px;
          background: var(--tinta); color: var(--fondo); font-weight: 700; text-align: center; box-shadow: var(--sombra); }
 .cargando { position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; background: var(--fondo); text-align: center; }
 .cargando p { max-width: 34ch; }

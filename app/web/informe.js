@@ -1,4 +1,4 @@
-/* Qasa · Informe en PDF para el municipio o Defensa Civil.
+/* Qasa · Informe en PDF para el municipio o Defensa Civil, y constancia de helada (una hoja) para el agricultor.
    Arma el archivo en el navegador, sin librerías ni internet: texto con las fuentes estándar de PDF (Helvetica),
    rectángulos de color y el mapa como imagen JPEG. El archivo sirve para imprimir y para compartir desde el celular
    con el menú del sistema (Web Share); no usa ninguna API de mensajería. */
@@ -16,6 +16,17 @@ window.QASA_INFORME = (() => {
   const medidor = document.createElement('canvas').getContext('2d');
   const ancho = (s, t, negrita) => { medidor.font = `${negrita ? 'bold ' : ''}${t}px Helvetica, Arial, sans-serif`; return medidor.measureText(bin(s)).width; };
 
+  /* Parte un texto en las líneas que entran en un ancho. */
+  function partir(s, w, t, negrita) {
+    const lineas = []; let linea = '';
+    for (const palabra of String(s).split(/\s+/)) {
+      const prueba = linea ? linea + ' ' + palabra : palabra;
+      if (linea && ancho(prueba, t, negrita) > w * 0.97) { lineas.push(linea); linea = palabra; } else linea = prueba;
+    }
+    if (linea) lineas.push(linea);
+    return lineas;
+  }
+
   function Pagina(tam = A4) {
     const ops = [], [W, H] = tam;
     const p = {
@@ -29,12 +40,7 @@ window.QASA_INFORME = (() => {
       },
       /* Texto en varias líneas dentro de un ancho. Devuelve la y de la línea siguiente. */
       parrafo(x, y, s, w, { t = 9, negrita = false, c = TINTA, salto = 1.32 } = {}) {
-        let linea = '';
-        for (const palabra of String(s).split(/\s+/)) {
-          const prueba = linea ? linea + ' ' + palabra : palabra;
-          if (linea && ancho(prueba, t, negrita) > w * 0.97) { p.texto(x, y, linea, { t, negrita, c }); y += t * salto; linea = palabra; } else linea = prueba;
-        }
-        if (linea) { p.texto(x, y, linea, { t, negrita, c }); y += t * salto; }
+        partir(s, w, t, negrita).forEach(linea => { p.texto(x, y, linea, { t, negrita, c }); y += t * salto; });
         return y;
       },
       imagen(x, y, w, h) { ops.push(`q ${n2(w)} 0 0 ${n2(h)} ${n2(x)} ${n2(H - y - h)} cm /Im1 Do Q`); },
@@ -176,11 +182,87 @@ window.QASA_INFORME = (() => {
     d.notas.forEach(nota => { espacio(34); y = p.parrafo(MX, y, nota, p.W - 2 * MX, { t: 8, c: TENUE }) + 2; });
   }
 
+  /* ------------------------------------------------------------------ constancia de helada (una hoja, para el agricultor) */
+  const PIE_CONSTANCIA = 'Documento de apoyo generado por Qasa; no es un certificado oficial';
+  const SEMAFORO = { rojo: COLOR[1], ambar: COLOR[3], verde: COLOR[0] };
+  /* d: lo que arma qasa.js (ver datosConstancia). Devuelve un Blob con el PDF. */
+  function constancia(d) {
+    const p = Pagina(), W = p.W - 2 * MX, GRIS = [0.95, 0.96, 0.98], CUERPO = [0.20, 0.23, 0.34]; let y;
+    p.rect(0, 0, p.W, 46, TINTA);
+    p.texto(MX, 28, 'QASA · Escudo contra heladas', { t: 12, negrita: true, c: [1, 1, 1] });
+    p.texto(p.W - MX, 28, 'Constancia para el agricultor', { t: 9.5, c: [0.86, 0.90, 1], alinea: 'd' });
+    y = 82; p.texto(MX, y, 'Constancia de helada', { t: 21, negrita: true });
+    y += 18; p.texto(MX, y, d.noche, { t: 11.5, c: TENUE });
+
+    /* Ficha: lugar, qué protege y de qué pronóstico sale */
+    const ficha = d.ficha.map(([k, v]) => [k, partir(v, W - 104, 9.5)]);
+    y += 14; p.rect(MX, y, W, ficha.reduce((a, [, l]) => a + 14 + (l.length - 1) * 12, 10), GRIS); y += 15;
+    ficha.forEach(([k, l]) => { p.texto(MX + 10, y, k, { t: 8.5, negrita: true, c: TENUE }); l.forEach((x, i) => p.texto(MX + 92, y + i * 12, x, { t: 9.5 })); y += 14 + (l.length - 1) * 12; });
+
+    /* Lo que predijo el modelo */
+    y += 16; p.texto(MX, y, 'Lo que predijo el modelo de Qasa', { t: 13, negrita: true });
+    y += 9; p.rect(MX, y, W, 22, SEMAFORO[d.color] || COLOR[0]);
+    p.texto(MX + 10, y + 14.5, corta(d.titulo, W - 20, 10.5, true), { t: 10.5, negrita: true, c: d.color === 'ambar' ? TINTA : [1, 1, 1] });
+    y += 22 + 8;
+    const wc = (W - 2 * 8) / 3;
+    d.cifras.forEach(([nombre, valor, detalle], i) => {
+      const x = MX + i * (wc + 8);
+      p.rect(x, y, wc, 54, GRIS);
+      p.texto(x + 10, y + 14, nombre, { t: 8.5, negrita: true, c: TENUE });
+      p.texto(x + 10, y + 35, valor, { t: 19, negrita: true });
+      p.texto(x + 10, y + 47, corta(detalle, wc - 20, 8), { t: 8, c: TENUE });
+    });
+    y += 54 + 15;
+    d.lineas.forEach(l => { y = p.parrafo(MX, y, l, W, { t: 9.2, c: CUERPO }) + 1.5; });
+
+    /* La noche, hora por hora */
+    y += 9; p.texto(MX, y, d.serieTitulo, { t: 9, negrita: true });
+    p.texto(p.W - MX, y, 'en azul, las horas con 0 °C o menos', { t: 7.5, c: TENUE, alinea: 'd' }); y += 6;
+    const wh = W / d.horas.length;
+    d.horas.forEach((h, i) => {
+      const x = MX + i * wh, frio = d.serie[i] <= 0;
+      p.rect(x + 0.6, y, wh - 1.2, 30, frio ? [0.78, 0.87, 0.98] : GRIS);
+      if (i === d.kmin) p.rect(x + 0.6, y + 28, wh - 1.2, 2, TINTA);
+      p.texto(x + wh / 2, y + 10, h, { t: 6.5, c: TENUE, alinea: 'c' });
+      p.texto(x + wh / 2, y + 22.5, d.serieTxt[i], { t: 8.8, negrita: true, alinea: 'c' });
+    });
+    y += 30 + 22;
+
+    /* Lo que reportó el agricultor */
+    p.texto(MX, y, 'Lo que reportó el agricultor', { t: 13, negrita: true }); y += 16;
+    if (!d.reportes.length) y = p.parrafo(MX, y, 'Todavía no hay reportes de esta chacra para esta noche.', W, { t: 9.5, c: CUERPO });
+    d.reportes.forEach(r => {
+      p.texto(MX, y, r.hora, { t: 9, negrita: true });
+      p.texto(MX + 122, y, corta(r.texto, W - 122, 9.5, true), { t: 9.5, negrita: true });
+      if (r.nota) { y += 11; p.texto(MX + 122, y, corta(r.nota, W - 122, 8), { t: 8, c: TENUE }); }
+      y += 6; p.linea(MX, y, p.W - MX, y, [0.90, 0.91, 0.94], 0.4); y += 12;
+    });
+    if (d.omitidos) y = p.parrafo(MX, y, d.omitidos, W, { t: 8, c: TENUE });
+    y = p.parrafo(MX, y + 2, 'Son declaraciones hechas por el agricultor desde la aplicación; la hora es la del registro en Qasa. No están verificadas en campo.', W, { t: 8, c: TENUE });
+
+    /* Quien la presenta: se llena a mano */
+    y += 30; const wf = (W - 2 * 16) / 3;
+    [['Nombre y apellidos', 0], ['DNI', 1], ['Firma', 2]].forEach(([t, i]) => {
+      const x = MX + i * (wf + 16);
+      p.linea(x, y, x + wf, y, TENUE, 0.6); p.texto(x, y + 11, t, { t: 8, c: TENUE });
+    });
+    y += 34;
+
+    /* Para qué sirve y hasta dónde llega */
+    p.texto(MX, y, 'Para qué sirve y qué no es', { t: 10, negrita: true }); y += 13;
+    d.notas.forEach(nota => { if (y < p.H - 62) y = p.parrafo(MX, y, nota, W, { t: 8, c: TENUE }) + 2; });
+
+    p.linea(MX, p.H - 46, p.W - MX, p.H - 46);
+    p.texto(p.W / 2, p.H - 32, PIE_CONSTANCIA, { t: 9.5, negrita: true, alinea: 'c' });
+    p.texto(p.W / 2, p.H - 20, `Qasa · equipo ESTADIPROS · ${d.generado}`, { t: 7.5, c: TENUE, alinea: 'c' });
+    return armar([p], null, 'Constancia de helada · Qasa');
+  }
+
   /* ------------------------------------------------------------------ archivo PDF */
   const bytes = s => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; };
   function jpeg(url) { const b = atob(url.split(',')[1]); return bytes(b); }
 
-  function armar(paginas, mapa) {
+  function armar(paginas, mapa, titulo = 'Informe de heladas · Qasa') {
     const partes = [], desplazamientos = []; let largo = 0;
     const pon = x => { const u = typeof x === 'string' ? bytes(x) : x; partes.push(u); largo += u.length; };
     const objeto = (n, cuerpo, flujo) => {
@@ -203,7 +285,7 @@ window.QASA_INFORME = (() => {
     const total = base + 2 * paginas.length, inicio = largo;
     pon(`xref\n0 ${total}\n0000000000 65535 f \n`);
     for (let n = 1; n < total; n++) pon(String(desplazamientos[n]).padStart(10, '0') + ' 00000 n \n');
-    pon(`trailer\n<< /Size ${total} /Root 1 0 R /Info << /Title ${lit('Informe de heladas · Qasa')} /Producer ${lit('Qasa (ESTADIPROS)')} >> >>\nstartxref\n${inicio}\n%%EOF\n`);
+    pon(`trailer\n<< /Size ${total} /Root 1 0 R /Info << /Title ${lit(titulo)} /Producer ${lit('Qasa (ESTADIPROS)')} >> >>\nstartxref\n${inicio}\n%%EOF\n`);
     return new Blob(partes, { type: 'application/pdf' });
   }
 
@@ -232,5 +314,5 @@ window.QASA_INFORME = (() => {
     return url;
   }
 
-  return { crear, compartir, puedeCompartir, descargar };
+  return { crear, constancia, compartir, puedeCompartir, descargar };
 })();

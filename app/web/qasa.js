@@ -431,6 +431,11 @@ function pantallaPlan(e, n) {
       </div>
       ${estadoRep}
     </div>
+    ${registrosAqui().length ? `<div class="bloque constancia">
+      <div class="bloque-cab"><h2>Tu constancia de helada</h2></div>
+      <p class="nota">Una hoja en PDF con la fecha, tu sector, lo que predijo el modelo (mínima, hora y horas bajo 0&nbsp;°C) y lo que avisaste, con su hora. Te sirve de respaldo para pedir ayuda al municipio o para un reclamo al Seguro Agrícola Catastrófico. No es un certificado oficial.</p>
+      <button type="button" class="boton primario" data-a="constancia">${ico('descargar')}<span>Descargar constancia</span></button>
+    </div>` : ''}
   </section>`;
 }
 
@@ -875,6 +880,58 @@ function informePDF() {
            texto: `Informe de heladas de Qasa · ${plano(n.nombre)}` };
 }
 
+/* ------------------------------------------------------------------ constancia de helada (PDF para el agricultor) */
+const MES3 = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MES12 = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIA7 = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+function fechaDeRegistro(t) {                      // "2026-12-06 18:42:10" -> "6 dic 2026 · 6:42 p. m."
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(t || ''); return m ? `${+m[3]} ${MES3[m[2] - 1]} ${m[1]} · ${horaDeRegistro(t)}` : horaDeRegistro(t);
+}
+/* Lo que esta chacra avisó de la noche elegida: sus prácticas hechas (de lo que protege ahora) y sus respuestas a "¿heló?". */
+function registrosAqui() {
+  const loc = lugar().nombre, orden = x => (String(x.registrado).length < 19 ? x.registrado + ':99' : String(x.registrado));
+  return [...S.campo.acciones.filter(a => a.sector === loc && a.perfil === S.perfil), ...S.campo.reportes.filter(r => r.sector === loc)]
+    .sort((a, b) => orden(a).localeCompare(orden(b)));                 // los "¿heló?" se guardan sin segundos: en el mismo minuto van después
+}
+function datosConstancia() {
+  const n = nocheActual(), e = evaluacion(), s = lugar(), p = perfilActual(), f = faseActual(), ganado = esGanado(), caso = S.modo === 'caso';
+  const [an, me, di] = n.clave.split('-').map(Number);          // la noche lleva la fecha del día en que empieza
+  const lat = s.lat ?? S.malla.lats[s.fila], lon = s.lon ?? S.malla.lons[s.columna], todos = registrosAqui(), MAX = 8;
+  const alerta = { rojo: 'roja', ambar: 'ámbar', verde: 'verde' }, que = `${p.nombre.toLowerCase()} (${sinParentesis(f.nombre).toLowerCase()})`;
+  const lineas = [];
+  if (e.c !== 'verde') lineas.push(`Riesgo para ${que}: desde las ${plano(e.ini)}, ${e.hr} ${e.hr === 1 ? 'hora' : 'horas'} de riesgo.`);
+  else lineas.push(`Sin riesgo para ${que} según el modelo.`);
+  if (ganado) lineas.push(`Sensación térmica mínima para las crías (temperatura con viento): ${num(e.st)} °C, con viento de ${e.viento} km/h. Umbral usado: ${num(e.critico)} °C de sensación (${p.fuente}).`);
+  else lineas.push(`Umbral de daño para ${que}: ${num(e.critico)} °C en la hoja (${p.fuente}). Qasa avisa desde ${num(e.umbral)} °C en el aire, porque la hoja se enfría más que el aire.`);
+  lineas.push(`El pronóstico global solo (GFS, celdas de 27 km) daba ${num(e.gfs)} °C de mínima. En las pruebas, la mínima del modelo de Qasa falla en promedio ±${num(e.sigma)} °C.`);
+  return {
+    noche: `Noche del ${DIA7[new Date(Date.UTC(an, me - 1, di)).getUTCDay()]} ${di} de ${MES12[me - 1]} de ${an}, de ${plano(n.horas[0])} a ${plano(n.horas[n.horas.length - 1])} del día siguiente`,
+    generado: 'generada el ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    ficha: [['Lugar', `${s.nombre} · provincia de ${s.provincia}${s.distrito ? ' · distrito de ' + s.distrito : ''}`],
+            ['Celda del modelo', `3 km de lado · ${miles(s.altura)} m de altura · latitud ${num(lat, 3)}, longitud ${num(lon, 3)}`],
+            ['Lo que protege', `${p.nombre} · ${sinParentesis(f.nombre)}`],
+            ['Pronóstico', caso ? 'Noche real de demostración: el GFS de esa fecha (Open-Meteo), afinado a 3 km por el modelo de Qasa'
+                                : `GFS descargado el ${plano(S.datos.gfs_descargado)} (Open-Meteo), afinado a 3 km por el modelo de Qasa`]],
+    color: e.c, titulo: `Alerta ${alerta[e.c]} · ${plano(e.titulo)} · ${plano(e.orden)}`,
+    cifras: [['Mínima del aire', `${num(e.tmin)} °C`, `a las ${plano(e.hmin)}`],
+             ['Horas bajo 0 °C', `${e.h0} h`, e.h0 ? 'con el aire a 0 °C o menos' : 'el aire no baja de 0 °C'],
+             ['Riesgo de daño', `${e.p} %`, `daño fuerte: ${e.pf} %`]],
+    lineas, horas: n.horas.map(plano), serie: e.serie, serieTxt: e.serie.map(v => num(v)), kmin: e.kmin,
+    serieTitulo: ganado ? 'Sensación térmica para las crías, hora por hora (°C)' : 'Temperatura del aire según el modelo, hora por hora (°C)',
+    reportes: todos.slice(-MAX).map(x => x.accion
+      ? { hora: plano(fechaDeRegistro(x.registrado)), texto: HECHO[x.accion] || 'Hecho: ' + x.texto, nota: `Práctica de protección marcada como hecha${alerta[x.color] ? ' · la alerta estaba en ' + alerta[x.color] : ''}` }
+      : { hora: plano(fechaDeRegistro(x.registrado)), texto: textoAviso(x) + (x.hubo_helada === 'sí' && x.dano !== 'ninguno' ? ` (${x.dano})` : ''),
+          nota: `Respuesta a “¿heló?”${x.tmin_modelo !== undefined && x.tmin_modelo !== '' ? ` · al responder, el modelo daba ${num(+x.tmin_modelo)} °C de mínima` : ''}${alerta[x.color] ? ' (alerta ' + alerta[x.color] + ')' : ''}` }),
+    omitidos: todos.length > MAX ? `Se muestran los ${MAX} registros más recientes de ${todos.length}.` : '',
+    notas: ['Sirve de respaldo para pedir ayuda al municipio o para un reclamo al Seguro Agrícola Catastrófico: junta en una hoja lo que predijo el modelo y lo que el agricultor hizo y reportó, con fecha y hora. No reemplaza la evaluación de daños en campo.',
+            'Lo de arriba es un pronóstico, no una medición: no hay un termómetro en la chacra. El modelo de inteligencia artificial del equipo ESTADIPROS afina el pronóstico global GFS (27 km) a celdas de 3 km y predice la temperatura del aire a 2 m; sobre la hoja puede hacer más frío. Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca (Áncash). No se reentrena con los reportes.'],
+  };
+}
+function constanciaPDF() {
+  const n = nocheActual(), lugarTxt = lugar().nombre.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  return { blob: INFORME.constancia(datosConstancia()), nombre: `qasa_constancia_${n.clave}_${lugarTxt}.pdf` };
+}
+
 /* ------------------------------------------------------------------ mapa */
 function pintarMapa() {
   const n = nocheActual(); if (!n || !S.malla) return;
@@ -1207,6 +1264,11 @@ document.addEventListener('click', async ev => {
     if (r === 'sin-menu') { INFORME.descargar(blob, nombre); aviso('Este equipo no tiene menú para compartir archivos: el informe se descargó.', 6000); }
   }
   else if (d.a === 'csv') descargarCSV();
+  else if (d.a === 'constancia') {          // antes de armarla se vuelve a pedir lo que avisó el campo, para que lleve lo último
+    b.disabled = true; await cargarCampo();
+    const { blob, nombre } = constanciaPDF(); INFORME.descargar(blob, nombre); b.disabled = false;
+    aviso('Constancia descargada: ' + nombre, 5000);
+  }
   else if (d.a === 'ver-chacra') { S.sector = +d.k; S.punto = null; S.perfil = muniEvaluaciones(nocheActual())[+d.k].esCrias ? 'crias' : 'papa'; S.fase = S.perfil === 'crias' ? 'recien_nacidas' : 'floracion'; S.faseNoSe = false; S.riesgo = 'helada'; S.pestana = 'alerta'; S.hora = evaluacion().kmin; recordar(); cambiarVista('chacra'); }
 });
 document.addEventListener('change', ev => {
