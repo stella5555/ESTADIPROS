@@ -227,6 +227,19 @@ h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; colo
 .hoja .tres b { display: block; font-size: 1.4rem; color: var(--hielo); }
 .hoja .tres span { font-size: 0.74rem; color: var(--tenue); }
 .hoja p { font-size: 0.94rem; color: #dbe2f7; }
+.escalar-vars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 12px; }
+.escalar-vars div { background: rgba(159, 232, 255, 0.08); border: 1px solid rgba(159, 232, 255, 0.22); border-radius: 11px; padding: 7px 6px; text-align: center; }
+.escalar-vars b { display: block; font-size: 1.02rem; color: var(--hielo); }
+.escalar-vars span { font-size: 0.68rem; color: var(--tenue); }
+.escalar-lista { display: grid; gap: 8px; }
+.escalar-item { border-radius: 13px; padding: 10px 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--borde); border-left: 4px solid var(--hielo); }
+.escalar-item.destacado { background: rgba(63, 208, 138, 0.09); border-left-color: var(--verde); }
+.escalar-item.alerta { border-left-color: var(--ambar); }
+.escalar-item.peligro { border-left-color: var(--rojo); }
+.escalar-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 0.94rem; }
+.escalar-tag { font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--tinta); white-space: nowrap; }
+.escalar-item p { margin: 4px 0 0; font-size: 0.82rem; color: #dbe2f7; }
+.escalar-item small { display: block; margin-top: 3px; font-size: 0.74rem; color: var(--tenue); }
 .aviso { position: fixed; z-index: 12; left: 50%; top: 76px; transform: translateX(-50%); padding: 12px 18px; border-radius: 14px; background: #f3f6ff; color: #0d1330; font-weight: 700; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); max-width: calc(100vw - 32px); text-align: center; }
 
 /* Celular: el valle arriba y la tarjeta abajo */

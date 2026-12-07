@@ -692,7 +692,85 @@ function modalPerfil() {
     <div class="azulejos">${Object.entries(ps).map(([k, v]) => `<button data-perfil="${k}" class="${k === S.perfil ? 'on' : ''}"><span class="em">${v.emoji}</span>${esc(v.nombre)}</button>`).join('')}</div>
     <div class="grupo">${p.tipo === 'ganado' ? '¿Qué edad tienen?' : '¿En qué etapa está?'}</div>
     <div class="azulejos">${p.fases.map(f => `<button data-fase="${f.clave}" class="${f.clave === S.fase ? 'on' : ''}"><span class="em">${f.emoji}</span>${esc(f.nombre)}</button>`).join('')}</div>
-    <div class="acciones"><button class="boton ancho" data-cerrar>Listo</button></div>`);
+    <div class="acciones">
+      <button class="boton" data-a="escalar">🚀 Otros usos (mismo modelo)</button>
+      <button class="boton" data-cerrar>Listo</button>
+    </div>`);
+}
+
+function modalEscalar() {
+  const n = nocheActual(), e = evaluacion(), s = lugar();
+  if (!n || !e) return aviso('Espera un segundo a que cargue el pronóstico.');
+  const vmax = e.vientos ? Math.max(...e.vientos) : e.viento;
+  const vmin = e.vientos ? Math.min(...e.vientos) : e.viento;
+  const rhMin = e.rhs ? Math.min(...e.rhs) : e.rh;
+  const rhMax = e.rhs ? Math.max(...e.rhs) : e.rh;
+  const chunoApto = e.tmin <= -2 && rhMin <= 75;
+  const chunoParcial = !chunoApto && e.tmin <= 0;
+  const rutaFria = e.st <= -3 || (e.tmin <= 0 && vmax >= 20);
+  const hieloVia = e.tmin <= 0;
+  const quemaPeligro = rhMin <= 50 && vmax >= 15;
+  const fumigaViento = vmin > 12;
+
+  const usos = [
+    {
+      clase: chunoApto ? 'destacado' : chunoParcial ? 'alerta' : '',
+      titulo: '🥔❄️ Productor de chuño (oportunidad)',
+      tag: chunoApto ? '✅ Noche ideal para chuño' : chunoParcial ? '🟡 Helada suave' : '⛔ No alcanza helada',
+      dec: chunoApto ? `Mínima de ${num(e.tmin)} °C cerca de las ${e.hmin} y aire seco (hasta ${rhMin} % RH): la misma helada que daña la papa fresca sirve para deshidratar chuño.`
+        : `Mínima de ${num(e.tmin)} °C (RH ${rhMin}–${rhMax} %). Para buen chuño convienen heladas bajo −2 °C y noches secas.`,
+      vars: 'Variables del modelo: T mínima + humedad relativa (RH)'
+    },
+    {
+      clase: rutaFria ? 'peligro' : e.st <= 2 ? 'alerta' : 'destacado',
+      titulo: '🥾 Guía de montaña en ruta alta',
+      tag: rutaFria ? '🔴 Postergar ascenso' : e.st <= 2 ? '🟡 Ir con abrigo técnico' : '🟢 Ruta estable',
+      dec: rutaFria ? `Sensación mínima de ${num(e.st)} °C con viento de hasta ${vmax} km/h: conviene postergar la salida de madrugada.`
+        : `Sensación de ${num(e.st)} °C y viento de hasta ${vmax} km/h. Revisa el sector más alto de la ruta en el relieve 3D.`,
+      vars: 'Variables del modelo: T + viento (U, V)'
+    },
+    {
+      clase: hieloVia ? 'peligro' : e.tmin <= 2 ? 'alerta' : 'destacado',
+      titulo: '🚌 Transporte en abras y pasos altos',
+      tag: hieloVia ? `🔴 Riesgo de hielo (${esc(e.hmin)})` : e.tmin <= 2 ? '🟡 Precaución al alba' : '🟢 Vía sin hielo',
+      dec: hieloVia ? `Temperatura bajo 0 °C (mín. ${num(e.tmin)} °C hacia las ${e.hmin}). Conviene salir después del amanecer.`
+        : `Mínima de ${num(e.tmin)} °C: baja probabilidad de escarcha sobre el asfalto en esta celda.`,
+      vars: 'Variables del modelo: T horaria en celdas de 3 km'
+    },
+    {
+      clase: quemaPeligro ? 'peligro' : rhMin <= 55 ? 'alerta' : 'destacado',
+      titulo: '🔥 Prevención de incendios y quemas',
+      tag: quemaPeligro ? '🔴 No quemar hoy' : rhMin <= 55 ? '🟡 Vigilar viento' : '🟢 Humedad segura',
+      dec: quemaPeligro ? `Aire seco (${rhMin} % RH) y ráfagas de ${vmax} km/h: alto riesgo de propagación si se quema rastrojo.`
+        : `Humedad mínima de ${rhMin} % y viento máximo de ${vmax} km/h en esta noche.`,
+      vars: 'Variables del modelo: RH + viento (U, V)'
+    },
+    {
+      clase: fumigaViento ? 'alerta' : 'destacado',
+      titulo: '🌾💨 Fumigación agrícola sin deriva',
+      tag: fumigaViento ? '🟡 Ventana estrecha' : '🟢 Buena ventana nocturna/alba',
+      dec: fumigaViento ? `El viento no baja de ${vmin} km/h (máx. ${vmax} km/h): riesgo de arrastre del producto.`
+        : `Hay horas con viento calmo (desde ${vmin} km/h) para aplicar sin que el viento arrastre el producto.`,
+      vars: 'Variables del modelo: velocidad del viento (√(U²+V²))'
+    }
+  ];
+
+  abrirModal(`<h3>Escalamiento · mismo modelo, más usos<button data-cerrar>✕</button></h3>
+    <p style="margin-top:0">El modelo de Kaggle queda congelado y entrega <b>4 variables cada hora en celdas de 3 km</b>. Para abrir un nuevo servicio solo cambia la tabla de umbrales. Así se ve <b>${esc(s.nombre)}</b> (${miles(s.altura)} m) en ${esc(n.nombre)}:</p>
+    <div class="escalar-vars">
+      <div><b>${num(e.tmin)} °C</b><span>T mínima</span></div>
+      <div><b>${num(e.st)} °C</b><span>Sensación</span></div>
+      <div><b>${vmax} km/h</b><span>Viento máx.</span></div>
+      <div><b>${rhMin}–${rhMax}%</b><span>Humedad RH</span></div>
+    </div>
+    <div class="escalar-lista">
+      ${usos.map(u => `<div class="escalar-item ${u.clase}">
+        <div class="escalar-cab"><span>${u.titulo}</span><span class="escalar-tag">${u.tag}</span></div>
+        <p>${esc(u.dec)}</p>
+        <small>${u.vars}</small>
+      </div>`).join('')}
+    </div>
+    <p style="font-size:.78rem;color:var(--tenue);margin-top:12px">En esta hackathon implementamos Agricultor (papa/maíz), Ganadero (crías) y Municipio. Estos 5 perfiles muestran cómo escala el mismo motor sin reentrenar.</p>`);
 }
 
 function modalInfo() {
@@ -727,6 +805,7 @@ document.addEventListener('click', async ev => {
   else if (d.f) { S.fuente = d.f; document.querySelectorAll('#fuente button').forEach(x => x.classList.toggle('on', x === b)); ponerHora(S.hora); }
   else if (d.a === 'sector') modalSector();
   else if (d.a === 'perfil') modalPerfil();
+  else if (d.a === 'escalar') modalEscalar();
   else if (d.a === 'voz') hablar(b);
   else if (d.a === 'caso') { S.modo = 'caso'; cargarDatos(); }
   else if (d.a === 'proteger') marcarProtegido(true);
@@ -753,6 +832,7 @@ document.addEventListener('click', async ev => {
   }
 });
 $('#btnDatos').addEventListener('click', () => { S.modo = S.modo === 'caso' ? 'vivo' : 'caso'; cargarDatos(); });
+$('#btnEscalar').addEventListener('click', modalEscalar);
 $('#btnInfo').addEventListener('click', modalInfo);
 $('#btnPlay').addEventListener('click', () => {
   const n = nocheActual(); if (!n) return;
@@ -781,5 +861,5 @@ setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.oute
   if (S.datos && Q.has('fila')) await elegirPunto(+Q.get('fila'), +Q.get('columna'));
   else if (S.datos && guardado.punto && !Q.has('sector')) await elegirPunto(guardado.punto[0], guardado.punto[1]);
   if (S.bienvenida && S.datos) modalSector();
-  else if (Q.get('modal') === 'info') modalInfo(); else if (Q.get('modal') === 'sector') modalSector(); else if (Q.get('modal') === 'perfil') modalPerfil();
+  else if (Q.get('modal') === 'info') modalInfo(); else if (Q.get('modal') === 'sector') modalSector(); else if (Q.get('modal') === 'perfil') modalPerfil(); else if (Q.get('modal') === 'escalar') modalEscalar();
 })();

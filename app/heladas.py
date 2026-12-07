@@ -157,7 +157,7 @@ def evaluar(Y, G, times, idx, sector, perfil, fase, margen=None):
                 color=color, prob=prob, prob_fuerte=prob_fuerte, umbral=umbral, critico=f["critico"], margen=margen,
                 valor_min=vmin, tmin=float((T - sesgo).min()), st_min=float((st - sesgo).min()), viento_kmh=float(v[k] * 3.6), rh=float(Y[idx[k], i, j, 0]),
                 hora_min=horas[k], inicio=inicio, limite=limite, tmin_gfs=float(Tg.min()),
-                horas=horas, serie_T=T - sesgo, serie_st=st - sesgo, serie_viento=v * 3.6, serie_gfs=Tg, sigma=sigma)
+                horas=horas, serie_T=T - sesgo, serie_st=st - sesgo, serie_viento=v * 3.6, serie_rh=np.clip(Y[idx, i, j, 0], 0, 100), serie_gfs=Tg, sigma=sigma)
 
 
 def ranking(Y, G, times, idx, sectores, perfil, fase, margen=None):
