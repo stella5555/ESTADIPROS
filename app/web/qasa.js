@@ -243,7 +243,8 @@ function dibujarSectores(g, ms) {
   const evs = n ? (S.vista === 'muni' ? muniEvaluaciones(n) : n.ev[S.perfil + '|' + S.fase]) : null;
   const enProv = k => S.vista !== 'muni' || !S.provincia || ss[k].provincia === S.provincia;
   const pts = ss.map((s, k) => { const p = proyectar(s.x, s.y, s.z + 0.6); s.sx = p[0]; s.sy = p[1]; return [p[2], k]; }).sort((a, b) => b[0] - a[0]);
-  const top = S.vista === 'muni' && evs ? ordenMuni(evs).filter(k => enProv(k) && evs[k].c === 'rojo').slice(0, 5) : [];
+  /* En celular el relieve es chico: solo se rotulan los 3 primeros (los que llevan "Enviar" en la lista), para que no lo tapen. */
+  const top = S.vista === 'muni' && evs ? ordenMuni(evs).filter(k => enProv(k) && evs[k].c === 'rojo').slice(0, VW <= 860 ? 3 : 5) : [];
   for (const [, k] of pts) {
     const s = ss[k], e = evs && evs[k], col = e ? COLOR[e.c] : '#dfe6ff', sel = !S.punto && k === S.sector, r = sel ? 7.5 : S.vista === 'muni' ? 5 : 3.6;
     g.globalAlpha = enProv(k) ? (sel || S.vista === 'muni' ? 1 : 0.8) : 0.22;
