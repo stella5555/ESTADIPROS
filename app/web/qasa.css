@@ -196,6 +196,8 @@ i.punto.verde, .pie-mapa i.f-verde { background: #2f9e62; border-radius: 50%; }
 .pie-mapa .clases { gap: 2px 9px; flex-wrap: wrap; }
 .pie-mapa i.celda { border-radius: 2px; background: linear-gradient(var(--c), var(--c)), #ece8d6; }      /* el color de la celda sobre el tono del mapa */
 .pie-mapa i.iso { width: 18px; height: 0; border-top: 2.5px solid var(--tinta); border-radius: 2px; }
+.pie-mapa i.conteo { display: inline-grid; place-items: center; width: auto; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #131936; color: #fff;
+                     box-shadow: 0 0 0 1.5px #fff; font-size: .62rem; font-style: normal; font-weight: 800; }
 .pie-mapa .credito { flex-basis: 100%; font-size: .68rem; opacity: .85; }
 .pie-mapa .pista { flex-basis: 100%; color: var(--tinta); font-weight: 600; }
 
@@ -420,8 +422,21 @@ details.bloque[open] > summary .ico.chico { transform: rotate(180deg); }
 
 /* ------------------------------------------------------------------ Municipio */
 .pantalla.muni { max-width: none; gap: 12px; padding-top: 12px; }
-.muni-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
-.muni-titulo { flex: 1 1 280px; min-width: 0; }
+/* En pantalla ancha, el título y los botones del informe comparten la primera fila. En celular, los botones van después de "Qué hacer ahora". */
+@media (min-width: 720px) {
+  .pantalla.muni { grid-template-columns: minmax(0, 1fr) auto; }
+  .pantalla.muni > * { grid-column: 1 / -1; }
+  .pantalla.muni > .muni-titulo { grid-column: 1; }
+  .pantalla.muni > .exportar { grid-column: 2; align-self: center; justify-content: flex-end; }
+}
+@media (max-width: 719.98px) {
+  .pantalla.muni > .hacer { order: -1; }
+  .pantalla.muni > .muni-titulo { order: -2; }
+  .pantalla.muni > .nota-limite { order: -1; }
+}
+.muni-barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; margin-top: 4px; }
+.muni-barra h2 { flex: 1 1 160px; align-self: center; font-size: 1rem; font-weight: 800; }
+.muni-titulo { min-width: 0; }
 .muni-titulo h1 { font-size: 1.39rem; line-height: 1.15; }
 .muni-titulo p { color: var(--tenue); font-size: .89rem; }
 .muni-barra label { display: grid; gap: 2px; color: var(--tenue); font-size: .7rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
@@ -430,17 +445,29 @@ details.bloque[open] > summary .ico.chico { transform: rotate(180deg); }
 .exportar { display: flex; flex-wrap: wrap; gap: 8px; }
 .exportar .boton { min-height: 44px; padding: 4px 12px; font-size: .89rem; }
 
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.kpi { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; padding: 10px 12px; border-radius: var(--radio); background: var(--sup); border: 1px solid var(--borde); }
-.kpi .ico { grid-row: span 2; width: 1.9rem; height: 1.9rem; }
-.kpi b { font-size: 1.56rem; font-weight: 800; line-height: 1.05; }
-.kpi span { font-size: .78rem; line-height: 1.2; color: var(--tenue); }
-.kpi.rojo { background: var(--rojo); color: var(--sobre-rojo); border-color: transparent; }
-.kpi.ambar { background: var(--ambar); color: var(--sobre-ambar); border-color: transparent; }
-.kpi.verde { background: var(--verde); color: var(--sobre-verde); border-color: transparent; }
-.kpi.rojo span, .kpi.ambar span, .kpi.verde span { color: inherit; }
-.kpi:nth-child(n + 4) { grid-column: span 3; }
-.kpi.campo .ico { color: var(--acento); }
+/* Qué hacer ahora: una tarjeta por nivel de prioridad, con la acción y los sectores */
+.hacer { display: grid; gap: 8px; }
+.hacer-tarjetas { display: grid; gap: 8px; }
+.hacer-t { display: grid; align-content: start; gap: 3px; padding: 10px 14px; border-radius: var(--radio); background: var(--sup); border: 1px solid var(--borde); border-left: 6px solid var(--borde-fuerte); }
+.hacer-t header { display: flex; align-items: center; gap: 10px; }
+.hacer-t header b { font-size: 1.7rem; font-weight: 800; line-height: 1; }
+.hacer-t header span { display: grid; font-size: .76rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.hacer-t header small { color: var(--tenue); font-size: .78rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.hacer-t h3 { margin: 2px 0 0; font-size: 1.03rem; line-height: 1.2; }
+.hacer-t p { font-size: .85rem; line-height: 1.32; }
+.hacer-t .quienes { color: var(--tenue); font-weight: 700; }
+.hacer-t.g1 { background: var(--rojo); color: var(--sobre-rojo); border-color: transparent; }
+.hacer-t.g1 header small, .hacer-t.g1 .quienes { color: inherit; }
+.hacer-t.g2 { border-left-color: var(--c-rojo); }
+.hacer-t.g3 { border-left-color: var(--c-ambar); }
+.hacer-t.g0 { border-left-color: var(--c-verde); }
+.hacer-pie { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; color: var(--tenue); font-size: .87rem; }
+.hacer-pie .ico { flex: none; color: var(--acento); }
+.hacer-pie b { color: var(--tinta); }
+@media (min-width: 720px) {
+  .hacer-tarjetas.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hacer-tarjetas.n3 { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); }
+}
 
 .tabla-caja { background: var(--sup); border: 1px solid var(--borde); border-radius: var(--radio); overflow-x: auto; }
 .tabla { width: 100%; border-collapse: collapse; font-size: .8rem; line-height: 1.25; }
@@ -454,7 +481,19 @@ details.bloque[open] > summary .ico.chico { transform: rotate(180deg); }
 .tabla td:first-child { padding-left: 12px; }
 .tabla td small { display: block; color: var(--tenue); font-size: .7rem; }
 .c-min small, .c-sens small, .c-horas small, .c-tipo small, .c-manana small, .c-noche small { white-space: nowrap; }
-.c-riesgo .chip { font-size: .74rem; padding: 3px 8px; }
+.c-riesgo .chip { font-size: .74rem; padding: 3px 8px; white-space: nowrap; }
+.chip.g2 { background: var(--sup); color: var(--rojo); box-shadow: inset 0 0 0 1.5px var(--rojo); }      /* rojo, pero después de la Prioridad 1 */
+/* Encabezado de cada grupo de prioridad dentro de la tabla */
+.tabla tbody tr.grupo-fila { cursor: default; }
+.tabla tbody tr.grupo-fila:hover { background: transparent; }
+.tabla tr.grupo-fila td { padding: 12px 12px 7px; background: var(--fondo); border-bottom: 2px solid var(--borde-fuerte); box-shadow: none; }
+.grupo-fila div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.grupo-fila b { font-size: .95rem; font-weight: 800; }
+.grupo-fila span { color: var(--tenue); font-size: .83rem; }
+.grupo-fila .boton { margin-left: auto; min-height: 40px; }
+.tabla tr.grupo-fila.g1 td, .tabla tr.grupo-fila.g2 td { border-bottom-color: var(--c-rojo); }
+.tabla tr.grupo-fila.g3 td { border-bottom-color: var(--c-ambar); }
+.tabla tr.grupo-fila.g0 td { border-bottom-color: var(--c-verde); }
 .tabla tbody tr { cursor: pointer; }
 .tabla tbody tr:hover { background: var(--sup-2); }
 .tabla tbody tr:focus-visible { outline-offset: -3px; }
@@ -473,6 +512,7 @@ td.c-noche { white-space: nowrap; }
 .marca { display: inline-flex; align-items: center; gap: 3px; margin-right: 4px; padding: 2px 7px; border-radius: 999px; background: var(--sup-2); font-size: .78rem; font-weight: 800; white-space: nowrap; }
 .marca.hecho { background: #d7f1e0; color: #14562f; }
 .marca.helo { background: #dbe6ff; color: #1a3c93; }
+.marca.dano { background: #fbdada; color: #8c1a14; }
 .primero { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 6px; background: var(--tinta); color: var(--sup); font-size: .68rem; font-weight: 800;
            letter-spacing: .05em; text-transform: uppercase; vertical-align: 1px; }
 .pie-tabla { padding: 0 2px; }
@@ -492,6 +532,10 @@ td.c-noche { white-space: nowrap; }
 .av-ico .ico { width: 20px; height: 20px; }
 .av-ico.hecho { background: var(--verde); }
 .av-ico.helo { background: #1f5fbf; }
+.av-ico.dano { background: #b0124e; }
+.avisos li[data-anexo] { cursor: pointer; }
+.avisos li[data-anexo]:hover { border-color: var(--borde-fuerte); }
+.lateral .bloque-cab small { color: var(--tenue); font-size: .78rem; }
 .vacio-campo { color: var(--tenue); font-size: .89rem; padding: 8px 0 0; }
 @keyframes llegar { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -506,6 +550,11 @@ td.c-noche { white-space: nowrap; }
   .tabla tbody tr.ambar { box-shadow: inset 5px 0 0 var(--c-ambar); }
   .tabla tbody tr.verde { box-shadow: inset 5px 0 0 var(--c-verde); }
   .tabla td, .tabla td:first-child { padding: 0; border: 0; box-shadow: none !important; }
+  .tabla tbody tr.grupo-fila { display: block; padding: 16px 12px 8px; background: var(--fondo); border-bottom: 2px solid var(--borde-fuerte); }
+  .tabla tbody tr.grupo-fila td { display: block; background: transparent; }
+  .tabla tbody tr.grupo-fila.g1, .tabla tbody tr.grupo-fila.g2 { border-bottom-color: var(--c-rojo); }
+  .tabla tbody tr.grupo-fila.g3 { border-bottom-color: var(--c-ambar); }
+  .tabla tbody tr.grupo-fila.g0 { border-bottom-color: var(--c-verde); }
   .c-n { grid-area: n; }
   .c-anexo { grid-area: anexo; }
   .c-riesgo { grid-area: riesgo; text-align: right; }
@@ -521,18 +570,11 @@ td.c-noche { white-space: nowrap; }
   .exportar { width: 100%; }
   .exportar .boton { flex: 1 1 auto; }
 }
-@media (min-width: 720px) {
-  .kpis { grid-template-columns: repeat(3, minmax(0, .7fr)) repeat(2, minmax(0, 1.3fr)); }
-  .kpi:nth-child(n + 4) { grid-column: auto; }
-}
 @media (min-width: 720px) and (max-width: 959.98px) { .c-tipo, .c-manana { display: none; } }
 /* En escritorio el encabezado de la tabla queda fijo al bajar; las columnas que no entran pasan al detalle del sector y al CSV. */
 @media (min-width: 1180px) {
   .tabla-caja { overflow: visible; overflow-x: clip; }
   .tabla th { position: sticky; top: 0; z-index: 1; }
-  .muni-titulo { order: 1; flex: 1 1 calc(100% - 520px); }       /* fila 1: título y exportar · fila 2: filtros */
-  .exportar { order: 2; }
-  .muni-barra label { order: 3; }
 }
 @media (min-width: 1180px) and (max-width: 1279.98px) { .c-manana, .c-tipo, .c-horas { display: none; } }
 @media (min-width: 1280px) and (max-width: 1365.98px) { .c-manana, .c-tipo { display: none; } }

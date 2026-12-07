@@ -154,13 +154,15 @@ window.QASA_MAPA = (() => {
     g.fillStyle = SEMAFORO[color] || '#8892b0'; g.fill(); g.lineWidth = grande ? 2.5 : 1.6; g.strokeStyle = '#fff'; g.stroke();
   }
 
-  function rotulo(g, x, y, txt, cajas, fuerte, claro) {
+  /* fuerte: el elegido (con borde) · fijo: va siempre, aunque tape algo. Los demás solo se ponen si hay sitio libre. */
+  function rotulo(g, x, y, txt, cajas, fuerte, claro, fijo) {
     g.font = (fuerte ? '700 13px ' : '600 12px ') + '"Segoe UI", system-ui, Roboto, Arial, sans-serif';
     const a = g.measureText(txt).width + 10, alto = 19;
-    const opciones = [[x + 10, y - alto / 2], [x - a - 10, y - alto / 2], [x - a / 2, y - alto - 10], [x - a / 2, y + 10]];
-    for (const [bx, by] of opciones) {
-      if (bx < 2 || by < 2 || bx + a > M.w - 2 || by + alto > M.h - 2) continue;
-      if (!fuerte && cajas.some(c => bx < c[0] + c[2] && bx + a > c[0] && by < c[1] + c[3] && by + alto > c[1])) continue;
+    const dentro = ([bx, by]) => !(bx < 2 || by < 2 || bx + a > M.w - 2 || by + alto > M.h - 2);
+    const libre = ([bx, by]) => !cajas.some(c => bx < c[0] + c[2] && bx + a > c[0] && by < c[1] + c[3] && by + alto > c[1]);
+    const opciones = [[x + 10, y - alto / 2], [x - a - 10, y - alto / 2], [x - a / 2, y - alto - 10], [x - a / 2, y + 10]].filter(dentro);
+    const elegida = opciones.find(libre) || (fuerte || fijo ? opciones[0] : null);
+    for (const [bx, by] of elegida ? [elegida] : []) {
       cajas.push([bx, by, a, alto]);
       g.fillStyle = claro ? 'rgba(255,255,255,.92)' : 'rgba(11,16,38,.86)'; g.beginPath(); g.roundRect(bx, by, a, alto, 5); g.fill();
       if (fuerte) { g.lineWidth = 1.5; g.strokeStyle = claro ? '#131936' : '#fff'; g.stroke(); }
@@ -221,13 +223,11 @@ window.QASA_MAPA = (() => {
     g.lineWidth = 1; g.strokeStyle = claro ? 'rgba(19,25,54,.10)' : 'rgba(255,255,255,.09)'; g.stroke();
   }
 
-  function insignia(g, x, y, tipo, n) {       // aviso del campo: "hecho" (visto) o "heló" (copo)
-    g.beginPath(); g.arc(x, y, 8, 0, 6.2832); g.fillStyle = tipo === 'hecho' ? '#1f7a48' : '#1f5fbf'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
-    g.beginPath(); g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
-    if (tipo === 'hecho') { g.moveTo(x - 3.6, y + 0.2); g.lineTo(x - 1, y + 2.8); g.lineTo(x + 3.8, y - 2.6); }
-    else for (let a = 0; a < 3; a++) { const t = a * Math.PI / 3; g.moveTo(x - 4.4 * Math.cos(t), y - 4.4 * Math.sin(t)); g.lineTo(x + 4.4 * Math.cos(t), y + 4.4 * Math.sin(t)); }
-    g.stroke();
-    if (n > 1) { g.font = '700 10px "Segoe UI", system-ui, sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 2.5; g.strokeText(n, x + 10, y - 6); g.fillText(n, x + 10, y - 6); }
+  function insignia(g, x, y, n, dano) {       // avisos del campo de un sector: un solo punto con su conteo
+    const txt = n > 99 ? '99+' : String(n); g.font = '800 11px "Segoe UI", system-ui, Roboto, Arial, sans-serif';
+    const a = Math.max(18, g.measureText(txt).width + 10), alto = 18;
+    g.beginPath(); g.roundRect(x - a / 2, y - alto / 2, a, alto, 9); g.fillStyle = dano ? '#b0124e' : '#131936'; g.fill(); g.lineWidth = 1.8; g.strokeStyle = '#fff'; g.stroke();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y + 0.5);
   }
 
   function celdasGFS(g, claro) {              // la cuadrícula del pronóstico global: cada celda mide unos 27 km
@@ -262,8 +262,7 @@ window.QASA_MAPA = (() => {
     visibles.forEach(p => { marca(g, p.xy[0], p.xy[1], p.color, p.sel); M.puntos.push([p.xy[0], p.xy[1], p.k]); cajas.push([p.xy[0] - 7, p.xy[1] - 7, 14, 14]); });       // ningún nombre tapa una marca
     (s.marcas || []).forEach(m => {
       const [x, y] = px(m.fila, m.columna);
-      if (m.hechos) insignia(g, x + 11, y - 11, 'hecho', m.hechos);
-      if (m.helo) insignia(g, x + (m.hechos ? 30 : 11), y - 11, 'helo', m.helo);
+      if (m.n) { insignia(g, x + 12, y - 12, m.n, m.dano); cajas.push([x + 1, y - 22, 24, 20]); }
     });
     if (s.pin) {                              // la chacra: un pin con borde blanco
       const [x, y] = px(s.pin.fila, s.pin.columna);
@@ -273,7 +272,7 @@ window.QASA_MAPA = (() => {
       rotulo(g, x, y - 14, s.pin.nombre, cajas, true, claro);
     }
     visibles.filter(p => p.rotulo).sort((a, b) => (b.sel ? 1 : 0) - (a.sel ? 1 : 0) || (b.peso || 0) - (a.peso || 0))
-      .forEach(p => rotulo(g, p.xy[0], p.xy[1], p.nombre, cajas, !!p.sel, claro));
+      .forEach(p => rotulo(g, p.xy[0], p.xy[1], p.nombre, cajas, !!p.sel, claro, !!p.fijo));
     rotulosCero(g, medios, claro, cajas, visibles.map(p => p.xy));
     visibles.filter(p => p.pueblo && !p.rotulo).forEach(p => nombrePueblo(g, p.xy[0], p.xy[1], p.nombre, cajas, claro));
 
@@ -317,12 +316,23 @@ window.QASA_MAPA = (() => {
     ajustar();
   }
 
-  /* estado: { tema, campo, gfs, zoom: 'todo' | 'zona', centro: {fila, columna}, sectores: [{fila, columna, nombre, color, sel, rotulo, pueblo, peso}],
-               pin: {fila, columna, nombre, color}, marcas: [{fila, columna, hechos, helo}] } */
+  /* estado: { tema, campo, gfs, zoom: 'todo' | 'zona', centro: {fila, columna}, sectores: [{fila, columna, nombre, color, sel, rotulo, fijo, pueblo, peso}],
+               pin: {fila, columna, nombre, color}, marcas: [{fila, columna, n, dano}] } */
   function pintar(estado) { M.estado = estado; ajustar(); dibujar(); }
+
+  /* El mapa tal como se ve, con más resolución y fondo blanco, como JPEG: va en el informe PDF del municipio. */
+  function captura(escala = 3) {
+    if (!M.estado || !M.w || !M.enc) return null;
+    const vivo = { g: M.g, dpr: M.dpr }, todo = document.createElement('canvas'); todo.width = M.w * escala; todo.height = M.h * escala;
+    M.g = todo.getContext('2d'); M.dpr = escala;
+    try { dibujar(); } finally { M.g = vivo.g; M.dpr = vivo.dpr; }
+    const cv = document.createElement('canvas'); cv.width = todo.width; cv.height = todo.height;
+    const g = cv.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(todo, 0, 0);
+    return { url: cv.toDataURL('image/jpeg', 0.86), w: cv.width, h: cv.height };
+  }
 
   /* Colores de la leyenda, los mismos de las celdas: [[rótulo, color CSS], ...] del más frío al menos frío. */
   const leyenda = tema => (CLASES[tema] || CLASES.oscuro).map(k => [k[5], `rgba(${k[1]},${k[2]},${k[3]},${k[4]})`]);
 
-  return { iniciar, pintar, ajustar, leyenda };
+  return { iniciar, pintar, ajustar, leyenda, captura };
 })();
