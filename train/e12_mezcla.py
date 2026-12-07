@@ -17,6 +17,8 @@ Uso:
   python train/e12_mezcla.py --solo-ridge        # calcula y guarda los ridges (data/subs/e12_ridges.npz)
   python train/e12_mezcla.py --v6 data/kaggle_v6 --v7 data/kaggle_v7   # mezcla y submission E12_mezcla.csv
   python train/e12_mezcla.py --final data/kaggle_final --nombre E16_mezcla   # suma las redes del entrenamiento final
+  python train/e12_mezcla.py --final data/kaggle_final --piezas rid_anom_rbf,rid_anom_lin,rid_res_rbf,red_A,red_P --nombre E18_mezcla
+                                                 # la mezcla final (E19 con el modelo de las 00 UTC): solo ridges y redes del entrenamiento final
   python train/e12_mezcla.py --piezas red_anom,rid_anom_rbf,rid_anom_lin --nombre E12_soloanom
                                                  # misma receta sin las piezas 'res' (para comparar con E11)
 Guarda también {nombre}_val.npy (la mezcla en la validación normal), que usa app/calibrar.py.
@@ -29,8 +31,7 @@ import torch, torch.nn.functional as Fn
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2_train as E2
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data"); SUBS = os.path.join(DATA, "subs")
+DATA, SUBS = E2.DATA, E2.SUBS   # data/ y data/subs en local; /kaggle/input y /kaggle/working en Kaggle; ESTADIPROS_SALIDAS manda
 CFG = ["E9", "E7", "E8", "E6"]
 OFFS = [-6, -4, -3, -2, -1, 0, 1, 2, 3, 4, 6]
 ROWS, COLS, HS, ANCHO, TAU = slice(2, 15), slice(1, 11), 30.0, 2.0, 60.0
@@ -141,12 +142,15 @@ def main():
         for k in z.files:
             if "__" in k: n, i = k.split("__"); piezas.setdefault(n, [None] * 3)[int(i)] = z[k].astype(np.float64)
     ld = lambda f: np.load(f).astype(np.float64)
-    piezas["red_anom"] = (np.mean([ld(f"{a.v6}/{k}val_s0_val.npy") for k in CFG], 0),
-                          np.mean([ld(f"{a.v7}/{k}anomgap_s0_val.npy") for k in CFG], 0),
-                          ld(f"{a.v6}/E6789_red_v6_test.npy"))
-    piezas["red_res"] = (np.mean([ld(f"{a.v7}/{k}resval_s0_val.npy") for k in CFG], 0),
-                         np.mean([ld(f"{a.v7}/{k}resgap_s0_val.npy") for k in CFG], 0),
-                         np.mean([ld(f"{a.v7}/{k}resfull_s{s}_test.npy") for k in CFG for s in range(3)], 0))
+    pedidas = a.piezas.split(",") if a.piezas else None   # las redes de v6 y v7 solo se cargan si entran a la mezcla
+    if pedidas is None or "red_anom" in pedidas:
+        piezas["red_anom"] = (np.mean([ld(f"{a.v6}/{k}val_s0_val.npy") for k in CFG], 0),
+                              np.mean([ld(f"{a.v7}/{k}anomgap_s0_val.npy") for k in CFG], 0),
+                              ld(f"{a.v6}/E6789_red_v6_test.npy"))
+    if pedidas is None or "red_res" in pedidas:
+        piezas["red_res"] = (np.mean([ld(f"{a.v7}/{k}resval_s0_val.npy") for k in CFG], 0),
+                             np.mean([ld(f"{a.v7}/{k}resgap_s0_val.npy") for k in CFG], 0),
+                             np.mean([ld(f"{a.v7}/{k}resfull_s{s}_test.npy") for k in CFG for s in range(3)], 0))
     if a.final:   # red_A = maestras (variantes de v10) · red_P = alumnas (además, pseudo-etiquetas)
         import glob
         for e in "AP":
@@ -154,7 +158,7 @@ def main():
             if all(f):
                 piezas[f"red_{e}"] = tuple(np.mean([ld(x) for x in g], 0) for g in f)
                 print(f"red_{e}: {len(f[0])} redes en validación normal, {len(f[1])} a 1 mes, {len(f[2])} en el test")
-    if a.piezas: piezas = {n: piezas[n] for n in a.piezas.split(",")}
+    if pedidas: piezas = {n: piezas[n] for n in pedidas}
     nombres = list(piezas)
     for n in nombres:
         Pn, Pg, _ = piezas[n]
