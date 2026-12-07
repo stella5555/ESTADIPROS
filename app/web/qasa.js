@@ -15,9 +15,9 @@ const Q = new URLSearchParams(location.search);
 const guardado = (() => { try { return JSON.parse(localStorage.getItem('qasa') || '{}'); } catch (e) { return {}; } })();
 const S = {
   malla: null, datos: null, noche: 0, reportes: [],
-  modo: Q.get('modo') || 'vivo', vista: Q.get('vista') || 'chacra',
+  modo: Q.get('modo') === 'caso' ? 'caso' : 'vivo', vista: Q.get('vista') === 'muni' ? 'muni' : 'chacra',
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion',
-  hora: 0, fuente: Q.get('fuente') || 'qasa', idioma: Q.get('idioma') || 'es', jugando: false,
+  hora: 0, fuente: Q.get('fuente') === 'gfs' ? 'gfs' : 'qasa', idioma: Q.get('idioma') || 'es', jugando: false,
   subtab: Q.get('abrir') || 'noche',
   punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
   protegidos: guardado.protegidos || {},
@@ -345,7 +345,7 @@ async function cargarDatos() {
     S.datos = d; S.noche = Math.max(0, d.noches.findIndex(n => n.relativa === 0));
     if (S.punto) await traerPunto(S.punto.fila, S.punto.columna);
     c.classList.add('oculto'); $('#tiempo').classList.remove('oculto'); $('#leyenda').classList.remove('oculto');
-    encuadrar(); alCambiarNoche();
+    sincronizarFuente(); encuadrar(); alCambiarNoche();
   } catch (e) {
     $('#cargandoTxt').textContent = 'No se pudo leer el pronóstico (' + e.message + '). Revisa la conexión a internet y recarga la página.';
     c.querySelector('.aro').style.display = 'none';
@@ -829,7 +829,7 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('button, li[data-sector]'); if (!b) return;
   const d = b.dataset;
   if (d.v) { S.vista = d.v; document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x === b)); detenerVoz(); pintar(); cargarReportes(); }
-  else if (d.f) { S.fuente = d.f; document.querySelectorAll('#fuente button').forEach(x => x.classList.toggle('on', x === b)); ponerHora(S.hora); }
+  else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; sincronizarFuente(); ponerHora(S.hora); }
   else if (d.a === 'sector') modalSector();
   else if (d.a === 'perfil') modalPerfil();
   else if (d.a === 'escalar') modalEscalar();
@@ -870,11 +870,16 @@ $('#deslizador').addEventListener('input', ev => { S.jugando = false; $('#btnPla
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') cerrarModal(); });
 setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.outerHTML = cuentaRegresiva(e); }, 30000);
 
+function sincronizarFuente() {
+  document.querySelectorAll('#fuente button').forEach(x => x.classList.toggle('on', x.dataset.f === S.fuente));
+}
+
 /* ------------------------------------------------------------------ arranque */
+window.addEventListener('pageshow', ev => { if (ev.persisted && !Q.has('fuente')) { S.fuente = 'qasa'; sincronizarFuente(); if (S.datos) ponerHora(S.hora); } });
 (async function iniciar() {
   ajustarLienzo(); requestAnimationFrame(cuadro);
   document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x.dataset.v === S.vista));
-  document.querySelectorAll('#fuente button').forEach(x => x.classList.toggle('on', x.dataset.f === S.fuente));
+  sincronizarFuente();
   try {
     S.malla = await (await fetch('/api/malla')).json();
   } catch (e) { $('#cargandoTxt').textContent = 'No se pudo conectar con el servidor de Qasa.'; return; }
