@@ -61,11 +61,26 @@ def interp(Xs):
 
 Gtr, Gte = interp(Xtr), interp(Xte)
 
+# Entradas derivadas para los ridges con kernel por variable (E24). Todas salen del GFS oficial:
+#   e = presión de vapor (humedad absoluta), dep = depresión del punto de rocío, vel = rapidez del viento (en t-1, t, t+1);
+#   ic_RH, ic_T, ic_U, ic_V = el GFS de la primera hora del mismo día UTC (el WRF arranca cada día a las 00 UTC desde el GFS).
+EXTRA = ["e", "dep", "vel", "ic_RH", "ic_T", "ic_U", "ic_V"]
+I3 = [OFFS.index(o) for o in (-1, 0, 1)]
+primera = lambda tt: pd.Series(np.arange(len(tt))).groupby(pd.Series(tt).str[:8].values).transform("min").values
+PRIM, PRIMte = primera(t), primera(tte)   # índice de la primera hora de cada día
 
-def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None):
+
+def derivadas(X):
+    """[RH %, T K, U, V] -> [presión de vapor hPa, depresión del punto de rocío K, rapidez del viento m/s] (fórmula de Magnus)."""
+    T = X[..., 1]; e = np.clip(X[..., 0], 1, 100) / 100 * 6.112 * np.exp(17.67 * (T - 273.15) / (T - 29.65)); L = np.log(e / 6.112)
+    return np.stack([e, (T - 273.15) - 243.5 * L / (17.67 - L), np.hypot(X[..., 2], X[..., 3])], -1)
+
+
+def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None, extra=None, ICq=None):
     """Ridge con kernel entrenado con trn; devuelve una función lambda_relativa -> predicción de la consulta.
     Con pesos y v, el kernel es propio de la variable objetivo v y solo se predice esa variable. pesos = [RH, T, U, V del GFS,
-    hora, tramo medio de la ventana (t±2 a t±4), tramo lejano (t±6)]; el tramo cercano (t-1 a t+1) vale 1."""
+    hora, tramo medio de la ventana (t±2 a t±4), tramo lejano (t±6)]; el tramo cercano (t-1 a t+1) vale 1.
+    extra = {nombre de EXTRA: peso} suma entradas derivadas al kernel; ICq = GFS de la primera hora del día de cada consulta."""
     wv = np.ones(7); wv[:len(pesos or [])] = pesos or []
     wo = np.array([1.0 if abs(o) <= 1 else wv[5] if abs(o) <= 4 else wv[6] for o in OFFS])[None, :, None, None, None]
     if objetivo == "anom":
@@ -73,14 +88,20 @@ def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None):
     else:
         c = np.stack([(Y - Gtr)[trn][h[trn] == k].mean(0) for k in range(24)]); Btr, Bq = Gtr + c[h], Gq + c[hq]
     A = Y - Btr; asd = A[trn].std((0, 1, 2)); An = (A / asd).reshape(N, -1) if v is None else (A[..., v] / asd[v]).reshape(N, -1)
-    mu = Xtr[trn].mean((0, 1, 2)); sd = Xtr[trn].std((0, 1, 2))
+    mu = Xtr[trn].mean((0, 1, 2)); sd = Xtr[trn].std((0, 1, 2)); extra = {k: a for k, a in (extra or {}).items() if a}
+    if extra: Zt = derivadas(Xtr[trn]); mz, sz = Zt.mean((0, 1, 2)), Zt.std((0, 1, 2)); del Zt
 
-    def feats(Xw, hh):
-        ang = 2 * np.pi * hh / 24
+    def feats(Xw, hh, Xic):
+        ang = 2 * np.pi * hh / 24; n = len(Xw)
         hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * HS * wv[4]
-        return np.c_[(((Xw - mu) / sd) * wv[:4] * wo)[:, :, ROWS, COLS].reshape(len(Xw), -1), hora]
+        cols = [(((Xw - mu) / sd) * wv[:4] * wo)[:, :, ROWS, COLS].reshape(n, -1), hora]
+        if extra:
+            Zw = (derivadas(Xw[:, I3]) - mz) / sz; Xi = (Xic - mu) / sd
+            cols += [Zw[:, :, ROWS, COLS, j].reshape(n, -1) * extra[k] for j, k in enumerate(EXTRA[:3]) if k in extra]
+            cols += [Xi[:, ROWS, COLS, c].reshape(n, -1) * extra[k] for c, k in enumerate(EXTRA[3:]) if k in extra]
+        return np.concatenate(cols, 1)
 
-    Ftr = feats(Xtr[Wtr[trn]], h[trn]); mf = Ftr.mean(0); Ftr -= mf; Fq = feats(Xq, hq) - mf
+    Ftr = feats(Xtr[Wtr[trn]], h[trn], Xtr[PRIM[trn]]); mf = Ftr.mean(0); Ftr -= mf; Fq = feats(Xq, hq, ICq) - mf
     K = Ftr @ Ftr.T; Kq = Fq @ Ftr.T
     if kind == "rbf":
         sq = np.diag(K); sv = (Fq ** 2).sum(1)
@@ -114,12 +135,12 @@ def ridges(pesos=None, cache=CACHE):
                 if n not in pesos: continue
                 P3, lb = [[], [], []], []
                 for v in range(4):
-                    w = pesos[n][E2.VARS[v]]["pesos"]
-                    pn = ajustar(~val, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val], w, v)
-                    pg = ajustar(t < CORTE_GAP, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val], w, v)
+                    w = pesos[n][E2.VARS[v]]["pesos"]; x = pesos[n][E2.VARS[v]].get("extra"); icv = Xtr[PRIM[val]]
+                    pn = ajustar(~val, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val], w, v, x, icv)
+                    pg = ajustar(t < CORTE_GAP, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val], w, v, x, icv)
                     l = LR[int(np.argmin([relv(pn(q), v) ** 2 + relv(pg(q), v) ** 2 for q in LR]))]; lb.append(l)
                     P3[0].append(pn(l)); P3[1].append(pg(l)); del pn, pg
-                    P3[2].append(ajustar(np.ones(N, bool), obj, kind, Xte[Wte], hte, Gte, w, v)(l))
+                    P3[2].append(ajustar(np.ones(N, bool), obj, kind, Xte[Wte], hte, Gte, w, v, x, Xte[PRIMte])(l))
                 Pn, Pg, Pt = (np.stack(q, -1) for q in P3)
                 out[n] = (Pn, Pg, Pt); lams[n] = lb
                 print(f"{n:14s} val normal {1 - rel(Pn).mean():.4f} {rel(Pn).round(3)} · a 1 mes {1 - rel(Pg).mean():.4f} {rel(Pg).round(3)} (kernel por variable)", flush=True)

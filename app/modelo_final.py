@@ -36,18 +36,33 @@ from modelo_e2 import E2, RAIZ, ModeloE2, canales_estaticos, interp_gfs, stats
 import torch
 
 VARS = ["RH", "T", "U", "V"]
+EXTRA = ["e", "dep", "vel", "ic_RH", "ic_T", "ic_U", "ic_V"]   # entradas derivadas del GFS (E24), igual que en train/e12_mezcla.py
+
+
+def derivadas(X):
+    """[RH %, T K, U, V] -> [presión de vapor hPa, depresión del punto de rocío K, rapidez del viento m/s] (fórmula de Magnus)."""
+    T = X[..., 1]; e = np.clip(X[..., 0], 1, 100) / 100 * 6.112 * np.exp(17.67 * (T - 273.15) / (T - 29.65)); L = np.log(e / 6.112)
+    return np.stack([e, (T - 273.15) - 243.5 * L / (17.67 - L), np.hypot(X[..., 2], X[..., 3])], -1)
+
+
+def primera_del_dia(times):
+    """Índice de la primera hora del mismo día UTC para cada hora (el WRF arranca cada día a las 00 UTC desde el GFS)."""
+    return pd.Series(np.arange(len(times))).groupby(pd.Series(times).str[:8].values).transform("min").values
 
 
 class Ridges:
     """Ridges con kernel sobre el GFS recortado al entorno del valle. Todas las piezas comparten las variables de entrada.
     Una pieza puede traer "pesos" (E20): 4 listas, una por variable objetivo, con [RH, T, U, V del GFS, hora, tramo medio de la
-    ventana, tramo lejano]. Entonces cada variable objetivo tiene su propio kernel (train/e20_ridge_pesos.py)."""
+    ventana, tramo lejano]. Entonces cada variable objetivo tiene su propio kernel (train/e20_ridge_pesos.py).
+    Con "extra" (E24), 4 diccionarios {entrada derivada: peso}: el kernel de esa variable suma esas entradas (ver EXTRA)."""
 
     def __init__(self, cfg, cache, data_dir=RAIZ / "data", static_path=None, avisar=print):
         self.cfg = cfg
         self.offs = [int(v) for v in cfg["offs"]]
         self.filas, self.cols = slice(*cfg["filas"]), slice(*cfg["columnas"])
         self.hs, self.ancho = float(cfg["hora_x"]), float(cfg["ancho"])
+        self.hay_extra = any(any(x for x in p.get("extra", [])) for p in cfg["piezas"].values())
+        self.i3 = [self.offs.index(o) for o in (-1, 0, 1)]
         static_path = static_path or Path(data_dir) / "static.npz"
         self.grid = canales_estaticos(np.load(static_path))[1]
         firma = json.dumps(cfg, sort_keys=True)
@@ -65,6 +80,17 @@ class Ridges:
         ang = 2 * np.pi * hh / 24
         hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * self.hs
         return np.c_[((Xw - mu) / sd)[:, :, self.filas, self.cols].reshape(len(Xw), -1), hora]
+
+    def _feats_x(self, Xw, Xic, mu, sd, mz, sz):
+        """Entradas derivadas, sin pesos, en el orden de EXTRA: e, dep y vel en t-1..t+1; luego el GFS de la primera hora del día."""
+        n = len(Xw); Zw = (derivadas(Xw[:, self.i3]) - mz) / sz; Xi = (Xic - mu) / sd
+        return np.concatenate([Zw[:, :, self.filas, self.cols, j].reshape(n, -1) for j in range(3)] +
+                              [Xi[:, self.filas, self.cols, c].reshape(n, -1) for c in range(4)], 1)
+
+    def _wx(self, x):
+        """Peso de cada columna de _feats_x para un diccionario {entrada derivada: peso}."""
+        m = len(range(17)[self.filas]) * len(range(13)[self.cols])
+        return np.concatenate([np.full(m * (3 if j < 3 else 1), float(x.get(k, 0.0))) for j, k in enumerate(EXTRA)])
 
     def _wfeat(self, p):
         """Peso de cada columna de _feats (orden: hora de la ventana, fila, columna, variable; al final las 4 de la hora del día)."""
@@ -89,6 +115,10 @@ class Ridges:
         edad = (TS.max() - TS).total_seconds().values / 86400
         Gtr = None
         d = dict(Ftr=Ftr.astype(np.float32), mf=mf, mu=mu, sd=sd, sq=sq, med=np.float64(med))
+        if self.hay_extra:
+            Z = derivadas(Xtr); mz, sz = Z.mean((0, 1, 2)), Z.std((0, 1, 2)); del Z
+            Fx = self._feats_x(Xtr[W], Xtr[primera_del_dia(t)], mu, sd, mz, sz); mfx = Fx.mean(0); Fx -= mfx
+            d.update(Fx=Fx.astype(np.float32), mfx=mfx, mz=mz, sz=sz)
         eig = {}
         for n, p in self.cfg["piezas"].items():
             if p["objetivo"] == "res":
@@ -103,7 +133,9 @@ class Ridges:
             if p.get("pesos"):   # E20: un kernel por variable objetivo
                 alfa = np.empty((N, An.shape[1]), np.float32)
                 for v in range(4):
-                    Fw = Ftr * self._wfeat(p["pesos"][v]); Gv = Fw @ Fw.T; sqv = np.diag(Gv).copy(); medv = 1.0
+                    Fw = Ftr * self._wfeat(p["pesos"][v]); x = (p.get("extra") or [{}] * 4)[v]
+                    if x: Fw = np.c_[Fw, Fx * self._wx(x)]
+                    Gv = Fw @ Fw.T; sqv = np.diag(Gv).copy(); medv = 1.0
                     if p["kernel"] == "rbf":
                         Dv = sqv[:, None] + sqv[None] - 2 * Gv; medv = np.median(Dv); Gv = np.exp(-Dv / (self.ancho * medv))
                     ev, U = np.linalg.eigh(s[:, None] * Gv * s[None]); cv = np.arange(v, An.shape[1], 4)
@@ -136,6 +168,8 @@ class Ridges:
             Dq = (Fq ** 2).sum(1)[:, None] + d["sq"][None] - 2 * Gq
             Kq["rbf"] = np.exp(-Dq / (self.ancho * float(d["med"])))
         Gx, out = None, {}; Ftr = d["Ftr"].astype(np.float64)
+        if self.hay_extra:
+            Fx = d["Fx"].astype(np.float64); Fxq = self._feats_x(X[W], X[primera_del_dia(times)], d["mu"], d["sd"], d["mz"], d["sz"]) - d["mfx"]
         for n, p in self.cfg["piezas"].items():
             B = d[f"{n}__c"].astype(np.float64)[h]
             if p["objetivo"] == "res":
@@ -145,7 +179,9 @@ class Ridges:
             if p.get("pesos"):
                 R = np.empty((len(X), alfa.shape[1]))
                 for v in range(4):
-                    w = self._wfeat(p["pesos"][v]); Fw = Fq * w; Kv = Fw @ (Ftr * w).T
+                    w = self._wfeat(p["pesos"][v]); Fw = Fq * w; Ft = Ftr * w; x = (p.get("extra") or [{}] * 4)[v]
+                    if x: wx = self._wx(x); Fw = np.c_[Fw, Fxq * wx]; Ft = np.c_[Ft, Fx * wx]
+                    Kv = Fw @ Ft.T
                     if p["kernel"] == "rbf":
                         Kv = np.exp(-((Fw ** 2).sum(1)[:, None] + d[f"{n}__sq{v}"][None] - 2 * Kv) / (self.ancho * float(d[f"{n}__med{v}"])))
                     cv = np.arange(v, alfa.shape[1], 4); R[:, cv] = Kv @ alfa[:, cv]
