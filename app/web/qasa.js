@@ -39,6 +39,7 @@ const S = {
   canal: ['sms', 'whatsapp', 'voz'].includes(Q.get('canal')) ? Q.get('canal') : 'sms', jugando: false,
   provincia: Q.get('provincia') || '', criterio: Q.get('criterio') || 'peor', orden: 'riesgo', verVerdes: Q.has('verdes'), zoom: Q.get('zoom') || '',
   punto: null, bienvenida: false, eligiendoEnMapa: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
+  detalle: Q.get('abrir') === 'detalle',            // Alerta: lo que hay detrás de "Ver detalle"
 };
 
 /* ------------------------------------------------------------------ datos */
@@ -116,7 +117,7 @@ function recibirCampo(c) {
   if (firma === S.firmaCampo) return;
   S.firmaCampo = firma;
   const escribiendo = document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
-  /* En "Mi chacra" solo se vuelve a dibujar si cambió lo de esta chacra (la manta de la escena, lo pendiente del plan). */
+  /* En "Mi chacra" solo se vuelve a dibujar si cambió lo de esta chacra (la manta de la viñeta, lo pendiente del plan). */
   if (!escribiendo && (S.vista === 'muni' || S.pestana === 'plan' || misHechos() !== antes)) pintar();
   if (recien.length && S.vista === 'muni') { const x = recien[recien.length - 1]; aviso(`Nuevo aviso del campo · ${x.sector}: ${textoAviso(x)}`, 6000); }
 }
@@ -142,8 +143,7 @@ let kPintada = -1;
 function ponerHora(h) {
   const n = nocheActual(); if (!n) return;
   S.hora = limita(h, 0, n.horas.length - 1);
-  const k = horaK(), e = evaluacion(), l = lecturaHora(e, n, k), letras = (S.fuente === 'gfs' ? e.cg : e.cs) || '';
-  A.actualizarEscena({ h: S.hora, total: n.horas.length, helando: letras[k] && letras[k] !== 'v', texto: l.corta });
+  const k = horaK(), e = evaluacion(), l = lecturaHora(e, n, k);
   $('#relojHora').textContent = n.horas[k];
   $('#relojDato').textContent = S.vista === 'muni' ? (S.fuente === 'gfs' ? 'pronóstico global' : 'modelo de Qasa') : `${num(l.valor)} °C en ${lugar().nombre}`;
   if (k === kPintada) return;
@@ -264,23 +264,18 @@ function tendencia(e, n) {
   }).join('')}</div></div>`;
 }
 
-function pantallaAlerta(e, n) {
-  const p = perfilActual(), f = faseActual(), ganado = esGanado(), k = horaK(), l = lecturaHora(e, n, k), hechos = hechosAqui();
-  const todoVerde = S.modo === 'vivo' && n.ev[claveEv()].every(x => x.c === 'verde');
+/* La respuesta de la primera pantalla: qué pasa y cuándo ("HELADA esta noche"), qué hacer y antes de qué hora. */
+const quePasa = e => e.titulo.replace(/ (en tu chacra|para tus crías)$/, '');
+const cuandoCorto = n => (n.relativa === null || n.relativa === undefined ? 'el ' + n.corta : n.nombre.toLowerCase());
+
+/* Lo que hay detrás de "Ver detalle": cifras, tipo de helada, hora por hora, 3 km frente a 27 km y otras noches. */
+function detalleAlerta(e, n) {
+  const p = perfilActual(), f = faseActual(), ganado = esGanado(), k = horaK(), l = lecturaHora(e, n, k);
   const nota = ganado
     ? `Para las crías se usa la sensación térmica (temperatura y viento del modelo). Avisamos desde ${num(e.umbral, 0)} °C.`
     : `Tu ${p.nombre.toLowerCase()} (${sinParentesis(f.nombre).toLowerCase()}) se daña desde ${num(e.critico, 0)} °C. Avisamos desde ${num(e.umbral, 0)} °C porque la hoja se enfría más que el aire.`;
-  return `<section class="pantalla alerta">
-    ${S.modo === 'vivo' ? `<p class="nota-limite">${ico('info')}<span>Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</span></p>` : ''}
-    <div class="estado ${e.c}">
-      ${A.escena({ perfil: S.perfil, tipo: p.tipo, color: e.c, assets: S.malla.assets || [], cubierto: 'cobertura' in hechos || 'cobertizo' in hechos })}
-      <div class="estado-cuerpo">
-        <div class="estado-nivel"><span>${ico(ICO_COLOR[e.c])} Riesgo ${nivelRiesgo(e).toLowerCase()} · ${e.p} %</span>${cuentaRegresiva(e)}</div>
-        <h1>${esc(e.titulo)}</h1>
-        <p class="orden">${esc(e.orden)}</p>
-        ${e.c !== 'verde' ? `<button type="button" class="boton claro" data-p="plan">${ico('plan')} Ver mi plan</button>` : ''}
-      </div>
-    </div>
+  return `<div id="detalle" class="detalle">
+    <p class="detalle-riesgo"><span class="chip ${e.c}">${ico(ICO_COLOR[e.c])}Riesgo ${nivelRiesgo(e).toLowerCase()} · ${e.p} %</span><span>${esc(e.titulo)}</span></p>
     ${cifras(e)}${tipoHelada(e)}
     <div class="bloque">
       <div class="bloque-cab"><h2>${esc(n.nombre)}, hora por hora</h2><span id="lectura">${esc(l.larga)}</span></div>
@@ -293,11 +288,46 @@ function pantallaAlerta(e, n) {
       ${ganado ? '' : `<p class="leyenda-g"><i class="l-principal"></i>${S.fuente === 'gfs' ? 'Global · 27 km' : 'Qasa · 3 km'} <i class="l-secundaria"></i>${S.fuente === 'gfs' ? 'Qasa · 3 km' : 'Global · 27 km'}</p>`}
       <p class="nota">${esc(nota)}</p>
     </div>
-    ${tendencia(e, n)}
-    <div class="fila-botones">
-      <button type="button" class="boton" data-a="voz">${ico('altavoz')}<span>Escuchar</span></button>
+    <div class="bloque">
+      <div class="bloque-cab"><h2>3 km frente a 27 km</h2><span>mínima del aire</span></div>
+      <div class="comparar">
+        <div><b>${num(e.gfs)} °C</b><span>Pronóstico global · celdas de 27 km</span></div>
+        <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · celdas de 3 km</span></div>
+      </div>
       <button type="button" class="boton" data-a="porque">${ico('ayuda')}<span>¿Por qué en mi chacra?</span></button>
     </div>
+    ${tendencia(e, n)}
+  </div>`;
+}
+
+function pantallaAlerta(e, n) {
+  const p = perfilActual(), ganado = esGanado(), hechos = hechosAqui(), riesgo = e.c !== 'verde';
+  const faltan = e.plan.filter(x => !(x.clave in hechos)).length, total = e.plan.length, listo = total > 0 && !faltan;
+  const todoVerde = S.modo === 'vivo' && n.ev[claveEv()].every(x => x.c === 'verde');
+  /* Las horas ya terminan en punto ("6 a. m."), así que la frase no lleva otro al final. */
+  const dato = ganado ? `Se siente ${num(e.st)} °C a las ${e.hmin}, con viento de ${e.viento} km/h.`
+    : `Mínima ${num(e.tmin)} °C a las ${e.hmin}${riesgo ? ` Riesgo desde las ${e.ini}` : ''}`;
+  const hecho = !total ? `${ico('ok')}<span>Nada por hacer</span>`
+    : listo ? `${ico('check')}<span>Hecho</span><small>${esc(Object.values(hechos).sort().pop() || '')}</small>`
+    : `${ico('check')}<span>Ya lo hice</span>${faltan < total ? `<small>${faltan === 1 ? 'falta 1' : 'faltan ' + faltan} de ${total}</small>` : ''}`;
+  return `<section class="pantalla alerta">
+    <div class="respuesta ${e.c}">
+      <div class="resp-txt">
+        <p class="resp-que">${ico(ICO_COLOR[e.c])}<span><b>${esc(quePasa(e))}</b> ${esc(cuandoCorto(n))}</span></p>
+        <h1>${esc(e.orden)}</h1>
+        <p class="resp-dato">${esc(dato)}</p>
+        ${cuentaRegresiva(e)}
+      </div>
+      ${A.vineta({ perfil: S.perfil, tipo: p.tipo, color: e.c, assets: S.malla.assets || [], cubierto: 'cobertura' in hechos || 'cobertizo' in hechos, listo })}
+    </div>
+    <div class="tres" role="group" aria-label="Qué quieres hacer">
+      <button type="button" class="grande ${listo ? 'listo' : 'primario'}" data-a="hecho-todo" ${total ? `aria-pressed="${listo}"` : 'disabled'}>${hecho}</button>
+      <button type="button" class="grande" data-a="voz">${ico('altavoz')}<span>Escuchar</span></button>
+      <button type="button" class="grande" data-p="avisar">${ico('megafono')}<span>Avisar</span></button>
+    </div>
+    <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ocultar detalle' : 'Ver detalle'}</span></button>
+    ${S.detalle ? detalleAlerta(e, n) : ''}
+    ${S.modo === 'vivo' ? `<p class="nota-limite">${ico('info')}<span>Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</span></p>` : ''}
     ${todoVerde ? `<button type="button" class="sugerencia" data-a="caso">${ico('calendario')}<span>Hoy no hiela en la zona. Mira una noche real de helada (${fechaCaso()}).</span>${ico('der')}</button>` : ''}
   </section>`;
 }
@@ -388,7 +418,7 @@ function pintarChacra() {
   const pestana = pestanaVisible();
   $('#panel').innerHTML = pestana === 'plan' ? pantallaPlan(e, n) : pestana === 'avisar' ? pantallaAvisar(e) : pestana === 'mapa' ? '' : pantallaAlerta(e, n);
   $('#lateral').innerHTML = '';
-  enlazarGrafico(); enlazarLuna(); pintarBotonPlay(); conviene();
+  enlazarGrafico(); pintarBotonPlay(); conviene();
 }
 
 /* Regla de costo y pérdida: conviene proteger cuando el riesgo supera costo / pérdida. */
@@ -404,7 +434,7 @@ function conviene() {
     + ` <span>Con tus números, conviene proteger desde riesgo ${nivelPorPct(desde).toLowerCase()}.</span>`;
 }
 
-/* Arrastrar sobre el gráfico o arrastrar la luna cambia la hora. Los botones "Antes" y "Después" hacen lo mismo. */
+/* Arrastrar sobre el gráfico cambia la hora. Los botones "Antes" y "Después" hacen lo mismo. */
 function enlazarGrafico() {
   const g = $('#grafico'); if (!g) return;
   let baja = false;
@@ -415,17 +445,8 @@ function enlazarGrafico() {
   g.addEventListener('pointerup', fin); g.addEventListener('pointercancel', fin);
   g.addEventListener('keydown', ev => { if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { ev.preventDefault(); pararReproduccion(); ponerHora(horaK() + (ev.key === 'ArrowRight' ? 1 : -1)); } });
 }
-function enlazarLuna() {
-  const luna = $('#luna'), escena = $('#escena'); if (!luna || !escena) return;
-  let baja = false;
-  const mover = ev => { const r = escena.getBoundingClientRect(), n = nocheActual(); if (n) ponerHora(A.fraccionEnEscena((ev.clientX - r.left) / r.width) * (n.horas.length - 1)); };
-  luna.addEventListener('pointerdown', ev => { baja = true; try { luna.setPointerCapture(ev.pointerId); } catch (e) { /* sin captura, igual sirve */ } luna.classList.add('arrastrando'); pararReproduccion(); ev.preventDefault(); });
-  luna.addEventListener('pointermove', ev => { if (baja) mover(ev); });
-  const fin = () => { if (!baja) return; baja = false; luna.classList.remove('arrastrando'); ponerHora(horaK()); };
-  luna.addEventListener('pointerup', fin); luna.addEventListener('pointercancel', fin);
-  luna.addEventListener('keydown', ev => { if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { ev.preventDefault(); pararReproduccion(); ponerHora(horaK() + (ev.key === 'ArrowRight' ? 1 : -1)); } });
-}
 
+/* ------------------------------------------------------------------ vista Municipio */
 /* ------------------------------------------------------------------ vista Municipio */
 /* El peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con viento). */
 /* esCrias: de qué perfil sale la prioridad · ambos: el otro perfil está en el mismo color, así que la ayuda va para los dos. */
@@ -916,6 +937,18 @@ document.addEventListener('click', async ev => {
     const hecho = !(d.hecho in hechosAqui()); b.disabled = true;
     try { recibirCampo(await enviar('/api/accion', { accion: d.hecho, hecho })); pintar(); aviso(hecho ? 'Listo. El municipio ya lo ve.' : 'Desmarcado.'); }
     catch (e) { aviso('No se pudo guardar. Inténtalo otra vez.'); b.disabled = false; }
+  }
+  else if (d.a === 'hecho-todo') {          // el botón grande de la Alerta: marca de una vez lo que falta del plan (o lo desmarca todo)
+    const plan = evaluacion().plan, hechos = hechosAqui(), faltan = plan.filter(x => !(x.clave in hechos)), marcar = faltan.length > 0;
+    b.disabled = true;
+    try {
+      let r; for (const x of (marcar ? faltan : plan)) r = await enviar('/api/accion', { accion: x.clave, hecho: marcar });
+      recibirCampo(r); pintar(); aviso(marcar ? 'Listo. El municipio ya lo ve.' : 'Desmarcado.');
+    } catch (e) { aviso('No se pudo guardar. Inténtalo otra vez.'); b.disabled = false; }
+  }
+  else if (d.a === 'detalle') {
+    S.detalle = !S.detalle; pintar();
+    if (S.detalle) $('[data-a="detalle"]').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   else if (d.rep) {
     const [hubo, dano] = d.rep.split('|'); $$('[data-rep]').forEach(x => { x.disabled = true; });

@@ -1,6 +1,6 @@
-/* Qasa · Piezas visuales: íconos, escena de la noche, gráfico hora por hora y tira de riesgo.
+/* Qasa · Piezas visuales: íconos, viñeta de la alpaca, gráfico hora por hora y tira de riesgo.
    Aquí no se calcula nada: todo llega evaluado desde app/servidor.py. Los colores están en tema.css.
-   Para cambiar un dibujo basta dejar el PNG con su nombre en app/web/assets/ (ver ASSETS más abajo). */
+   Para cambiar un dibujo basta dejar el PNG con su nombre en app/web/assets/ (ver la viñeta más abajo). */
 'use strict';
 
 window.QASA_ARTE = (() => {
@@ -15,79 +15,87 @@ window.QASA_ARTE = (() => {
   }
   const ico = (nombre, clase = '') => `<svg class="ico ${clase}" aria-hidden="true" focusable="false"><use href="#i-${nombre}"/></svg>`;
 
-  /* ------------------------------------------------------------------ escena de la noche */
-  /* Capas, de atrás hacia adelante. Cada una usa su PNG si existe en app/web/assets/; si no, se dibuja con código.
-       fondo_noche.png                                   cielo y cerros (sin luna: la luna la mueve el código)
-       <perfil>_sana.png · _escarcha.png · _cubierta.png  la planta (papa, maiz) según la hora y el plan
-       cria_afuera.png · cobertizo.png                    la cría y su cobertizo
-       alpaca_tranquila.png · alpaca_cuidado.png · alpaca_helada.png   la alpaca guía según el semáforo
-       alpaca_alerta.png                                  la alpaca de reserva si falta alguna de las tres */
+  /* ------------------------------------------------------------------ viñeta de la alerta */
+  /* La alpaca guía y su cobertizo (arte de Antigravity, en SVG). Sin luna ni cerros: solo acompaña a la respuesta.
+     La alpaca se abriga según el semáforo: pañuelo en verde, chullo en ámbar, chullo y poncho en rojo.
+     Si están en app/web/assets/ se usan en su lugar los PNG:
+       cobertizo.png · alpaca_tranquila.png (verde) · alpaca_cuidado.png (ámbar) · alpaca_helada.png (rojo) */
   const ALPACA = { verde: 'alpaca_tranquila.png', ambar: 'alpaca_cuidado.png', rojo: 'alpaca_helada.png' };
 
-  function escena({ perfil, tipo, color, assets = [], cubierto = false }) {
-    const hay = n => assets.includes(n), img = (n, clase) => `<img class="${clase}" src="assets/${n}" alt="" draggable="false">`;
-    const alpaca = hay(ALPACA[color]) ? ALPACA[color] : hay('alpaca_alerta.png') ? 'alpaca_alerta.png' : '';
-    let objeto = '';
-    if (tipo === 'ganado') {
-      objeto = (hay('cobertizo.png') ? img('cobertizo.png', 'esc-objeto esc-cobertizo') : '')
-             + (hay('cria_afuera.png') ? img('cria_afuera.png', 'esc-objeto esc-cria') : '');
-    } else {
-      const capas = [[`${perfil}_sana.png`, 'esc-sana'], [`${perfil}_escarcha.png`, 'esc-con-escarcha'], [`${perfil}_cubierta.png`, 'esc-cubierta']];
-      objeto = capas.filter(([n]) => hay(n)).map(([n, c]) => img(n, 'esc-objeto ' + c)).join('');
-    }
-    if (!objeto) {                              // sin PNG todavía: se dibuja con la misma familia de íconos
-      const dib = (id, clase) => `<svg class="esc-dibujo ${clase}" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-      objeto = tipo === 'ganado' ? dib('cobertizo', 'd-cobertizo') + dib('cria', 'd-cria')
-        : [0, 1, 2].map(i => dib(perfil === 'maiz' ? 'maiz' : 'brote', 'd-planta p' + i)).join('') + '<div class="esc-manta"></div>';
-    }
-    const estrellas = Array.from({ length: 26 }, (_, k) => {
-      const x = (k * 97 + 31) % 400, y = (k * 53 + 11) % 70, r = 0.6 + ((k * 7) % 5) * 0.18;
-      return `<circle cx="${x}" cy="${y}" r="${r.toFixed(2)}"/>`;
-    }).join('');
-    const fondo = hay('fondo_noche.png')
-      ? img('fondo_noche.png', 'esc-fondo')
-      : `<svg class="esc-cerros" viewBox="0 0 400 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-           <g class="esc-estrellas">${estrellas}</g>
-           <path class="cerro-lejos" d="M0 104 46 70l30 22 44-48 40 44 34-30 46 40 40-56 44 52 34-26 42 32V140H0z"/>
-           <path class="nieve" d="M120 44l-15 16 9-3 6 8 6-9 9 5zM280 46l-14 19 9-4 6 9 5-10 9 5z"/>
-           <path class="cerro-cerca" d="M0 122 60 96l52 20 62-30 70 28 58-22 98 30v18H0z"/>
-         </svg>`;
-    return `<div class="escena ${cubierto ? 'cubierto' : ''}" id="escena" data-color="${color}">
-      <div class="esc-cielo"></div>${fondo}
-      <button type="button" class="esc-luna" id="luna" role="slider" aria-label="Luna: arrástrala o usa las flechas para recorrer la noche" aria-valuemin="0" aria-valuemax="13" aria-valuenow="0">
-        <svg viewBox="0 0 40 40" aria-hidden="true"><circle class="luna-halo" cx="20" cy="20" r="19"/><circle class="luna-disco" cx="20" cy="20" r="12"/><circle class="luna-crater" cx="16" cy="17" r="2.8"/><circle class="luna-crater" cx="24.500" cy="23" r="1.900"/><circle class="luna-crater" cx="22" cy="14" r="1.300"/></svg>
-      </button>
-      <div class="esc-suelo"></div><div class="esc-escarcha"></div>
-      ${objeto}${alpaca ? img(alpaca, 'esc-alpaca') : ''}
-      <div class="esc-chip" id="escChip"></div>
-    </div>`;
+  function alpacaGuia(color, contenta) {
+    const chullo = color !== 'verde', poncho = color === 'rojo', feliz = color === 'verde' || contenta;
+    return `<ellipse cx="0" cy="84" rx="28" ry="6" fill="rgba(0,0,0,.28)"/>
+      <rect x="-16" y="54" width="7" height="28" rx="3.5" fill="var(--alpaca-sombra)"/><rect x="8" y="54" width="7" height="28" rx="3.5" fill="var(--alpaca-sombra)"/>
+      <rect x="-17" y="77" width="8" height="6" rx="2" fill="#3a2f2a"/><rect x="7" y="77" width="8" height="6" rx="2" fill="#3a2f2a"/>
+      <ellipse cx="0" cy="40" rx="26" ry="24" fill="var(--alpaca-lana)"/>
+      <circle cx="-18" cy="36" r="10" fill="var(--alpaca-lana)"/><circle cx="18" cy="36" r="10" fill="var(--alpaca-lana)"/>
+      <circle cx="-10" cy="52" r="11" fill="var(--alpaca-sombra)"/><circle cx="10" cy="52" r="11" fill="var(--alpaca-sombra)"/>
+      <circle cx="0" cy="44" r="14" fill="var(--alpaca-lana)"/>
+      ${poncho ? `<path d="M-27,28 Q0,20 27,28 L33,56 Q0,66 -33,56 Z" fill="var(--alpaca-poncho-a)"/>
+        <path d="M-28,39 Q0,47 28,39" fill="none" stroke="var(--alpaca-poncho-b)" stroke-width="4"/>
+        <path d="M-30,47 Q0,55 30,47" fill="none" stroke="var(--alpaca-poncho-c)" stroke-width="3.5"/>
+        <path d="M-12,24 L0,35 L12,24" fill="none" stroke="#f7efe2" stroke-width="2.2"/>` : ''}
+      <rect x="-11" y="0" width="22" height="32" rx="11" fill="var(--alpaca-lana)"/>
+      ${color === 'verde' ? '<path d="M-11,22 Q0,28 11,22 L4,32 L-4,32 Z" fill="var(--alpaca-poncho-c)"/>' : ''}
+      <ellipse cx="-11" cy="-18" rx="4.5" ry="11" transform="rotate(-14 -11 -18)" fill="var(--alpaca-lana)"/><ellipse cx="11" cy="-18" rx="4.5" ry="11" transform="rotate(14 11 -18)" fill="var(--alpaca-lana)"/>
+      <ellipse cx="-11" cy="-17" rx="2.2" ry="6" transform="rotate(-14 -11 -17)" fill="#e7b8b0"/><ellipse cx="11" cy="-17" rx="2.2" ry="6" transform="rotate(14 11 -17)" fill="#e7b8b0"/>
+      <ellipse cx="0" cy="-4" rx="18" ry="16" fill="var(--alpaca-lana)"/><ellipse cx="0" cy="1" rx="11.5" ry="9.5" fill="var(--alpaca-cara)"/>
+      ${feliz
+        ? '<path d="M-9,-6 Q-7,-9 -5,-6M5,-6 Q7,-9 9,-6" fill="none" stroke="#221c18" stroke-width="2.2" stroke-linecap="round"/>'
+        : '<circle cx="-7" cy="-6" r="2.4" fill="#221c18"/><circle cx="7" cy="-6" r="2.4" fill="#221c18"/><circle cx="-6.3" cy="-6.8" r=".8" fill="#fff"/><circle cx="7.7" cy="-6.8" r=".8" fill="#fff"/>'}
+      ${color === 'rojo' && !contenta ? '<path d="M-11,-10 L-4,-8 M11,-10 L4,-8" stroke="#4a392d" stroke-width="1.8" stroke-linecap="round"/>' : ''}
+      <ellipse cx="0" cy="-1" rx="2.4" ry="1.6" fill="#523d32"/>
+      <path d="${feliz ? 'M-4,3 Q0,7 4,3' : 'M-3,4 Q0,2 3,4'}" fill="none" stroke="#523d32" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="-11" cy="-1" r="2.6" fill="#f09a9a" opacity=".45"/><circle cx="11" cy="-1" r="2.6" fill="#f09a9a" opacity=".45"/>
+      ${chullo ? `<path d="M-17,-10 Q0,-30 17,-10 Z" fill="var(--alpaca-chullo-a)"/><path d="M-18,-10 L18,-10 L18,-5 L-18,-5 Z" fill="var(--alpaca-chullo-b)"/>
+        <path d="M-18,-5 L-22,9 L-14,11 L-12,-5 Z" fill="var(--alpaca-chullo-a)"/><path d="M18,-5 L22,9 L14,11 L12,-5 Z" fill="var(--alpaca-chullo-a)"/>
+        <circle cx="-18" cy="12" r="2.5" fill="var(--alpaca-chullo-b)"/><circle cx="18" cy="12" r="2.5" fill="var(--alpaca-chullo-b)"/><circle cx="0" cy="-24" r="4.5" fill="var(--alpaca-chullo-b)"/>` : ''}`;
   }
 
-  /* Recorrido de la luna dentro de la escena, en % del ancho: sale por la izquierda y se detiene antes de la alpaca. */
-  const LUNA_X0 = 9, LUNA_ANCHO = 58;
-  const fraccionEnEscena = x => limita((x * 100 - LUNA_X0) / LUNA_ANCHO, 0, 1);
+  const CRIA = `<ellipse cx="0" cy="14" rx="11" ry="3" fill="rgba(0,0,0,.22)"/>
+    <rect x="-6" y="4" width="3.2" height="10" rx="1.5" fill="var(--alpaca-sombra)"/><rect x="3" y="4" width="3.2" height="10" rx="1.5" fill="var(--alpaca-sombra)"/>
+    <ellipse cx="0" cy="0" rx="11" ry="8" fill="var(--alpaca-lana)"/><rect x="4" y="-12" width="7" height="12" rx="3.5" fill="var(--alpaca-lana)"/>
+    <circle cx="8" cy="-14" r="6" fill="var(--alpaca-lana)"/><ellipse cx="6" cy="-20" rx="1.8" ry="4" fill="var(--alpaca-lana)"/><ellipse cx="10" cy="-20" rx="1.8" ry="4" fill="var(--alpaca-lana)"/>
+    <circle cx="9.5" cy="-14.5" r="1.1" fill="#221c18"/>`;
+  const PLANTA = {
+    papa: `<ellipse cx="-8" cy="-4" rx="9" ry="5" transform="rotate(-24 -8 -4)" fill="var(--hoja-oscura)"/><ellipse cx="8" cy="-4" rx="9" ry="5" transform="rotate(24 8 -4)" fill="var(--hoja-oscura)"/>
+      <ellipse cx="-5" cy="-10" rx="8" ry="5" transform="rotate(-15 -5 -10)" fill="var(--hoja)"/><ellipse cx="6" cy="-10" rx="8" ry="5" transform="rotate(15 6 -10)" fill="var(--hoja)"/>
+      <circle cx="0" cy="-13" r="4.5" fill="var(--hoja)"/><circle cx="1" cy="-16" r="2.3" fill="var(--flor-papa)"/><circle cx="1" cy="-16" r=".8" fill="#ffe169"/>`,
+    maiz: `<path d="M0,2 L0,-26" stroke="var(--hoja-oscura)" stroke-width="3.2" stroke-linecap="round"/><path d="M0,-8 Q-14,-15 -16,-6 Q-7,-5 0,-8" fill="var(--hoja)"/>
+      <path d="M0,-14 Q14,-21 16,-11 Q7,-10 0,-14" fill="var(--hoja)"/><path d="M0,-20 Q-11,-27 -13,-19 Q-5,-18 0,-20" fill="var(--hoja-oscura)"/>
+      <ellipse cx="4.5" cy="-15" rx="2.6" ry="5.5" transform="rotate(18 4.5 -15)" fill="var(--choclo)"/>`,
+  };
+  /* Unas pocas estrellas: también por encima del dibujo, para cuando la tarjeta es alta y sobra cielo. */
+  const ESTRELLAS = [[14, -70, 1.2], [82, -46, 1], [48, -16, 1.1], [97, -98, 1.3], [30, -124, 1], [68, 10, .9], [9, 26, 1.1], [101, -6, .9], [60, -150, 1.1]]
+    .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity=".7"/>`).join('');
+  const ESCARCHA = '<path d="M-5,0H5M0,-5V5M-3.5,-3.5 3.5,3.5M3.5,-3.5 -3.5,3.5" fill="none" stroke="#e6f7ff" stroke-width="1.5" stroke-linecap="round"/>';
 
-  /* Mueve la luna, tiñe el cielo y pone la escarcha según la hora (h puede tener decimales mientras se arrastra). */
-  function actualizarEscena({ h, total, helando, texto }) {
-    const el = document.getElementById('escena'); if (!el) return;
-    const H = Math.max(1, total - 1), f = limita(h / H, 0, 1), luna = document.getElementById('luna'), chip = document.getElementById('escChip');
-    const osc = limita(Math.min(h / 1.4, (H - h) / 1.5), 0, 1), amanece = h > H / 2;
-    const mez = (a, b) => 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * osc)).join(',') + ')';
-    el.style.setProperty('--cielo-arriba', mez(amanece ? [44, 56, 118] : [52, 36, 98], [9, 14, 40]));
-    el.style.setProperty('--cielo-abajo', mez(amanece ? [226, 150, 128] : [214, 110, 92], [26, 40, 92]));
-    el.style.setProperty('--estrellas', (0.15 + 0.85 * osc).toFixed(2));
-    el.classList.toggle('helando', !!helando);
-    const x = LUNA_X0 + LUNA_ANCHO * f, y = 50 - 150 * f * (1 - f);
-    if (luna) {
-      luna.style.left = x.toFixed(2) + '%'; luna.style.top = y.toFixed(2) + '%';
-      luna.setAttribute('aria-valuenow', Math.round(h)); luna.setAttribute('aria-valuetext', texto || '');
+  /* tipo: 'cultivo' | 'ganado' · color: el semáforo · cubierto: ya se puso la manta o se guardó a las crías · listo: todo el plan está hecho */
+  function vineta({ perfil, tipo, color, assets = [], cubierto = false, listo = false }) {
+    const hay = n => assets.includes(n), helando = color === 'rojo' && !cubierto, luz = cubierto && tipo === 'ganado';
+    const cobertizo = hay('cobertizo.png')
+      ? '<image href="assets/cobertizo.png" x="-8" y="88" width="88" height="82" preserveAspectRatio="xMidYMax meet"/>'
+      : `<rect x="2" y="120" width="66" height="48" rx="4" fill="var(--cobertizo-pared)"/><polygon points="-7,123 35,94 77,123" fill="var(--cobertizo-techo)" stroke="#7f5b28" stroke-width="1.5"/>
+         <rect x="20" y="132" width="29" height="36" rx="4" fill="#2c1d13"/><ellipse cx="34.5" cy="152" rx="13" ry="14" fill="var(--cobertizo-luz)" opacity="${luz ? '.7' : '.16'}"/>`;
+    const alpaca = hay(ALPACA[color])
+      ? `<image href="assets/${ALPACA[color]}" x="42" y="60" width="66" height="116" preserveAspectRatio="xMidYMax meet"/>`
+      : `<g transform="translate(77 95) scale(.95)">${alpacaGuia(color, listo)}</g>`;
+    let frente;
+    if (tipo === 'ganado') frente = `<g transform="translate(${cubierto ? '31 153) scale(.95' : '26 181) scale(1.2'})">${CRIA}</g>`;
+    else {
+      const planta = PLANTA[perfil] || PLANTA.papa;
+      frente = [[11, 190], [31, 194], [51, 190]].map(([x, y]) => `<g transform="translate(${x} ${y}) scale(.7)">${planta}</g>`).join('')
+        + (cubierto ? `<path d="M1,181 Q32,171 63,181 L66,196 Q32,201 -2,196 Z" fill="var(--tejido-1)" stroke="#7b1e2c" stroke-width="1.2"/>
+            <path d="M1,185 Q32,176 64,185" fill="none" stroke="var(--tejido-2)" stroke-width="3"/><path d="M0,191 Q32,183 65,191" fill="none" stroke="var(--tejido-3)" stroke-width="2.4"/>` : '');
     }
-    if (chip) {                                 // la etiqueta acompaña a la luna, por debajo, sin salirse ni tapar a la alpaca
-      chip.textContent = texto || '';
-      const W = el.clientWidth, a = chip.offsetWidth;
-      chip.style.left = limita(x / 100 * W - a / 2, 6, Math.max(6, W * 0.76 - a)).toFixed(1) + 'px';
-      chip.style.top = `calc(${y.toFixed(2)}% + 24px)`;
-    }
+    const escarcha = helando ? [[20, 44, 1], [56, 20, .7], [93, 40, .85]].concat(tipo === 'ganado' ? [] : [[20, 171, .6], [43, 175, .55]])
+      .map(([x, y, s]) => `<g transform="translate(${x} ${y}) scale(${s})">${ESCARCHA}</g>`).join('') : '';
+    return `<div class="vineta ${color}${helando ? ' helando' : ''}" aria-hidden="true">
+      <svg viewBox="0 0 110 200" preserveAspectRatio="xMidYMax meet" focusable="false">
+        ${ESTRELLAS}<path d="M-120,170 Q55,155 230,170 V200 H-120 Z" fill="var(--vin-suelo)"/>
+        ${cobertizo}${alpaca}${frente}${escarcha}
+      </svg>
+    </div>`;
   }
 
   /* ------------------------------------------------------------------ gráfico de la noche */
@@ -146,5 +154,5 @@ window.QASA_ARTE = (() => {
     return `<span class="tira" aria-hidden="true">${(letras || '').split('').map((c, i) => `<i class="${c}${i === k ? ' ahora' : ''}"></i>`).join('')}</span>`;
   }
 
-  return { cargarIconos, ico, escena, actualizarEscena, fraccionEnEscena, grafico, horaEnGrafico, tira };
+  return { cargarIconos, ico, vineta, grafico, horaEnGrafico, tira };
 })();

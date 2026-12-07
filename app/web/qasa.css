@@ -211,73 +211,46 @@ i.punto.verde, .pie-mapa i.f-verde { background: #2f9e62; border-radius: 50%; }
 .fila-botones > * { flex: 1 1 140px; }
 .fila-opciones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
 
-/* ---------- Alerta: el estado */
-.estado { border-radius: 18px; overflow: hidden; border: 1px solid var(--borde); background: var(--sup); }
-.estado-cuerpo { display: grid; gap: 6px; padding: 14px 16px 16px; }
-.estado.rojo .estado-cuerpo { background: var(--rojo); color: var(--sobre-rojo); }
-.estado.ambar .estado-cuerpo { background: var(--ambar); color: var(--sobre-ambar); }
-.estado.verde .estado-cuerpo { background: var(--verde); color: var(--sobre-verde); }
-.estado-nivel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; font-size: .89rem; font-weight: 700; }
-.estado-nivel > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+/* ---------- Alerta: la respuesta (qué pasa, a qué hora y qué hacer) con la viñeta de la alpaca */
+.respuesta { display: grid; grid-template-columns: minmax(0, 1fr) clamp(104px, 31%, 150px); min-height: 208px; border-radius: 18px; overflow: hidden; }
+.respuesta.rojo { background: var(--rojo); color: var(--sobre-rojo); }
+.respuesta.ambar { background: var(--ambar); color: var(--sobre-ambar); }
+.respuesta.verde { background: var(--verde); color: var(--sobre-verde); }
+.resp-txt { display: grid; gap: 7px; align-content: center; justify-items: start; padding: 16px 12px 16px 16px; min-width: 0; }
+.resp-que { display: flex; align-items: flex-start; gap: 6px; font-size: .94rem; font-weight: 600; line-height: 1.2; }
+.resp-que .ico { width: 1.25em; height: 1.25em; margin-top: -.02em; }
+.resp-que b { font-weight: 800; text-transform: uppercase; letter-spacing: .03em; }
+.resp-que span { text-wrap: balance; }
+.respuesta h1 { font-size: 1.56rem; font-weight: 800; line-height: 1.14; letter-spacing: -.01em; text-wrap: balance; }
+.resp-dato { font-size: .89rem; font-weight: 600; line-height: 1.3; }
 .cuenta { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #ffffff; color: #131936; font-size: .83rem; font-weight: 800; }
 .cuenta .ico { width: 1.1em; height: 1.1em; }
-.estado h1 { font-size: 1.17rem; font-weight: 700; line-height: 1.2; }
-.orden { font-size: 1.56rem; font-weight: 800; line-height: 1.14; letter-spacing: -.01em; text-wrap: balance; }
-.estado .boton.claro { justify-self: start; margin-top: 8px; }
 
-/* ---------- la escena de la noche (arte.js) */
-.escena { position: relative; height: 180px; overflow: hidden; background: #090e28; user-select: none; -webkit-user-select: none;
-          --cielo-arriba: #090e28; --cielo-abajo: #1a285c; --estrellas: 1; }
-.esc-cielo { position: absolute; inset: 0; background: linear-gradient(var(--cielo-arriba), var(--cielo-abajo)); }
-.esc-fondo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.esc-cerros { position: absolute; left: 0; right: 0; bottom: 30px; width: 100%; height: calc(100% - 30px); }
-.esc-estrellas { fill: #ffffff; opacity: var(--estrellas); }
-.cerro-lejos { fill: #2a3877; }
-.nieve { fill: #e3edff; }
-.cerro-cerca { fill: #17204f; }
-.esc-suelo { position: absolute; left: 0; right: 0; bottom: 0; height: 42px; background: linear-gradient(#22331f, #172416); border-top: 2px solid #2f4a2c; }
-.esc-escarcha { position: absolute; left: 0; right: 0; bottom: 0; height: 42px; opacity: 0; transition: opacity .5s;
-                background: radial-gradient(#ffffff 1.2px, transparent 1.8px) 0 0 / 15px 11px, radial-gradient(#ffffff 1px, transparent 1.6px) 7px 6px / 15px 11px,
-                            linear-gradient(rgba(214, 240, 255, .9), rgba(150, 205, 255, .55)); }
-.escena.helando .esc-escarcha { opacity: 1; }
+/* La viñeta (arte.js): una ventana a la noche con la alpaca guía y su cobertizo. */
+/* El dibujo no empuja la altura de la tarjeta: se acomoda abajo, dentro del alto que pide el texto. */
+.vineta { position: relative; margin: 8px 8px 8px 0; border-radius: 12px; overflow: hidden; background: linear-gradient(var(--vin-cielo-a), var(--vin-cielo-b)); }
+.vineta svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vineta.helando { background: linear-gradient(var(--vin-cielo-a), var(--vin-helada)); }
 
-.esc-luna { position: absolute; left: 9%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; padding: 0; border: 0; border-radius: 50%; background: transparent;
-            cursor: grab; touch-action: none; z-index: 3; }
-.esc-luna.arrastrando { cursor: grabbing; }
-.esc-luna svg { display: block; width: 100%; height: 100%; }
-.luna-halo { fill: rgba(255, 243, 196, .2); }
-.luna-disco { fill: #fff3c4; }
-.luna-crater { fill: #e2d08e; }
-.esc-luna:hover .luna-halo, .esc-luna.arrastrando .luna-halo { fill: rgba(255, 243, 196, .36); }
+/* Los tres botones grandes: Ya lo hice · Escuchar · Avisar */
+.tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.grande { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 88px; padding: 10px 4px; border-radius: var(--radio);
+          border: 2px solid var(--borde-fuerte); background: var(--sup-2); color: var(--tinta); font-size: 1rem; font-weight: 800; line-height: 1.15; text-align: center; }
+.grande .ico { width: 32px; height: 32px; }
+.grande small { font-size: .74rem; font-weight: 700; }
+.grande:hover { border-color: var(--tinta); }
+.grande:active { transform: translateY(1px); }
+.grande.primario { background: var(--acento); color: var(--sobre-acento); border-color: transparent; }
+.grande.listo { background: transparent; color: var(--t-verde); border-color: currentColor; }
+.grande.sonando { background: var(--ambar); color: var(--sobre-ambar); border-color: transparent; }
+.grande:disabled { opacity: .6; cursor: default; background: var(--sup); color: var(--tenue); border-color: var(--borde); }
 
-.esc-chip { position: absolute; left: 6px; top: calc(50% + 24px); z-index: 4; padding: 3px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
-            background: rgba(11, 16, 38, .88); color: #f4f6ff; border: 1px solid rgba(255, 255, 255, .3); font-size: .83rem; font-weight: 700; }
-
-/* Dibujos con PNG (cuando existan en assets/) */
-.esc-objeto { position: absolute; left: 8%; bottom: 4px; height: 92px; pointer-events: none; transition: opacity .5s; }
-.esc-con-escarcha, .esc-cubierta { opacity: 0; }
-.escena.helando .esc-con-escarcha { opacity: 1; }
-.escena.cubierto .esc-sana, .escena.cubierto .esc-con-escarcha { opacity: 0; }
-.escena.cubierto .esc-cubierta { opacity: 1; }
-.esc-cobertizo { left: 5%; height: 104px; }
-.esc-cria { left: 36%; height: 62px; transition: left .6s; }
-.escena.cubierto .esc-cria { left: 14%; }
-.esc-alpaca { position: absolute; right: 8px; bottom: -9px; width: 78px; height: 150px; object-fit: cover; pointer-events: none; z-index: 2; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .45)); }
-
-/* Dibujos de reserva, con la familia de íconos */
-.esc-dibujo { position: absolute; bottom: 16px; width: 46px; height: 46px; fill: none; stroke: #8fe0a8; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
-              pointer-events: none; transition: stroke .5s, left .6s; z-index: 1; }
-.d-planta.p0 { left: 7%; }
-.d-planta.p1 { left: 23%; }
-.d-planta.p2 { left: 39%; }
-.escena.helando .esc-dibujo { stroke: #dff3ff; }
-.esc-manta { display: none; position: absolute; left: 4%; bottom: 12px; width: 52%; height: 30px; z-index: 2; border-radius: 16px 16px 5px 5px; border: 2px solid #0b1026;
-             background: repeating-linear-gradient(90deg, var(--tejido-1) 0 12px, var(--tejido-2) 12px 16px, var(--tejido-3) 16px 28px, #ffffff 28px 30px); }
-.escena.cubierto .esc-manta { display: block; }
-.d-cobertizo { left: 5%; width: 88px; height: 88px; stroke: #f6d9a6; }
-.d-cria { left: 38%; width: 50px; height: 50px; stroke: #ffffff; }
-.escena.cubierto .d-cria { left: 12%; width: 38px; height: 38px; }
-.escena.helando .d-cobertizo { stroke: #f6d9a6; }
+/* "Ver detalle" y lo que guarda */
+.ver-detalle { width: 100%; }
+.ver-detalle[aria-expanded="true"] .ico { transform: rotate(180deg); }
+.detalle { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; scroll-margin-top: 8px; }
+.detalle-riesgo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 700; }
+.detalle .comparar > div { background: var(--fondo); }
 
 /* ---------- Alerta: cifras, tipo de helada, gráfico, noches vecinas */
 .cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

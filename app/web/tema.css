@@ -13,10 +13,18 @@
   --ambar: #ffb224;  --sobre-ambar: #1d1400;
   --verde: #1f7a48;  --sobre-verde: #ffffff;
 
-  /* Tejido andino: solo adorno (la manta de la escena). */
+  /* Tejido andino: solo adorno (la manta de la viñeta). */
   --tejido-1: #c92e3d;
   --tejido-2: #f4b731;
   --tejido-3: #e28743;
+
+  /* Viñeta de la Alerta: la alpaca guía y su cobertizo (arte de Antigravity). */
+  --vin-cielo-a: #0b1230;   --vin-cielo-b: #24376f;   --vin-helada: #3d6aa8;   --vin-suelo: #284b3a;
+  --cobertizo-pared: #7c5c46;   --cobertizo-techo: #b88b4a;   --cobertizo-luz: #ffd982;
+  --alpaca-lana: #f5efe6;   --alpaca-sombra: #dfd2c0;   --alpaca-cara: #e8dac6;
+  --alpaca-chullo-a: #d93b48;   --alpaca-chullo-b: #f4b731;
+  --alpaca-poncho-a: #9e2a3b;   --alpaca-poncho-b: #e28743;   --alpaca-poncho-c: #2e8b8b;
+  --hoja: #389e5c;   --hoja-oscura: #246e3e;   --flor-papa: #d9b8ff;   --choclo: #f4c542;
 
   /* Pantalla de un celular básico (vista previa del SMS). */
   --lcd: #c9d6b8;
