@@ -390,7 +390,7 @@ def kaggle_plan_v11():
                              'regmix': ('--drop', '0.25', '--mixup', '0.4', '--noise', '0.05')})
 
 
-FINAL = {'extra': ('--hemb', '--ph', '4', '--topo', '--mixup', '0.4'), 'cfgs': 'E7,E8,E9,E6', 'semillas': (3, 2), 'humo': False}   # receta del plan 'final'
+FINAL = {'extra': ('--hemb', '--ph', '4', '--topo', '--mixup', '0.4'), 'cfgs': 'E7,E8,E9,E6', 'semillas': (3, 2), 'humo': False, 'maestra': ('E23_hora0', 'E22_mezclagap')}   # receta del plan 'final'
 
 
 def kaggle_plan_final():
@@ -457,12 +457,12 @@ def kaggle_plan_v12():
 
 def kaggle_plan_r2():
     """Segunda ronda de alumnas (Q). Misma receta que las alumnas P del plan 'final', pero la maestra ya no es el promedio de las
-    redes maestras sino la mezcla completa (ridges + maestras + alumnas + modelo de las 00 UTC), que es mejor: 0.4088 contra 0.3992
-    en validación. Las predicciones de la maestra se leen de una carpeta (E19_hora0_val.npy y _test.npy; E18_mezclagap_val.npy
+    redes maestras sino la mezcla completa (ridges + maestras + alumnas + modelo de las 00 UTC), que es mejor: 0.4116 contra 0.3992
+    en validación. Las predicciones de la maestra se leen de una carpeta (E23_hora0_val.npy y _test.npy; E22_mezclagap_val.npy
     para la validación a 1 mes): en Kaggle, un dataset privado adjunto; en el notebook reproducible, la carpeta de salidas."""
     import subprocess, sys, json
     run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
-    m = glob.glob('/kaggle/input/**/E19_hora0_test.npy', recursive=True); D = os.path.dirname(m[0]) if m else SUBS
+    mn, mg = FINAL['maestra']; m = glob.glob(f'/kaggle/input/**/{mn}_test.npy', recursive=True); D = os.path.dirname(m[0]) if m else SUBS
     humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + (('--limit', '48', '--width', '16') if humo else ())
     ks = FINAL['cfgs'].split(','); nQ = FINAL['semillas'][1]
     cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
@@ -471,7 +471,7 @@ def kaggle_plan_r2():
            'E6': ('--arch', 'unet', '--lr', '4e-4')}
     base = ('--epochs', '30', '--wd', '0.05', '--drop', '0.1', '--target', 'res', '--pw', '0.5')
     stop = lambda n: ('--stop', '1' if humo else str(n))
-    maestra, maestra_gap = os.path.join(D, 'E19_hora0'), os.path.join(D, 'E18_mezclagap')
+    maestra, maestra_gap = os.path.join(D, mn), os.path.join(D, mg)
     print('maestra:', maestra, flush=True); res = {}
     def mejor(n):
         try: return json.load(open(os.path.join(SUBS, f'{n}_best.json')))
