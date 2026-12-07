@@ -151,9 +151,9 @@ def main():
         piezas["red_res"] = (np.mean([ld(f"{a.v7}/{k}resval_s0_val.npy") for k in CFG], 0),
                              np.mean([ld(f"{a.v7}/{k}resgap_s0_val.npy") for k in CFG], 0),
                              np.mean([ld(f"{a.v7}/{k}resfull_s{s}_test.npy") for k in CFG for s in range(3)], 0))
-    if a.final:   # red_A = maestras (variantes de v10) · red_P = alumnas (además, pseudo-etiquetas)
+    if a.final:   # red_A = maestras (variantes de v10) · red_P = alumnas (pseudo-etiquetas de las maestras) · red_Q = alumnas de la mezcla
         import glob
-        for e in "AP":
+        for e in "APQ":
             f = [sorted(glob.glob(f"{a.final}/E?{e}{pat}.npy")) for pat in ("val_s?_val", "gap_s?_val", "full_s?_test")]
             if all(f):
                 piezas[f"red_{e}"] = tuple(np.mean([ld(x) for x in g], 0) for g in f)
@@ -179,6 +179,7 @@ def main():
     E2.write_sub(Pt.astype(np.float32), tte, a.nombre)
     np.save(os.path.join(SUBS, f"{a.nombre}_test.npy"), Pt.astype(np.float32))
     np.save(os.path.join(SUBS, f"{a.nombre}_val.npy"), Pn.astype(np.float32))
+    np.save(os.path.join(SUBS, f"{a.nombre}gap_val.npy"), Pg.astype(np.float32))   # la mezcla en la validación a 1 mes (maestra de la ronda siguiente)
     json.dump({"piezas": nombres, "pesos_por_variable": [[float(x) for x in w] for w in W],
                "val_normal": float(1 - rel(Pn).mean()), "val_1mes": float(1 - rel(Pg).mean())},
               open(os.path.join(SUBS, "E12_config.json" if a.nombre == "E12_mezcla" else f"{a.nombre}_config.json"), "w"), indent=1)

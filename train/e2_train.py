@@ -78,6 +78,7 @@ def main():
     ap.add_argument('--topo', action='store_true')        # canales viento x relieve (viento del GFS subiendo o cruzando la ladera) y posición topográfica a 3 escalas
     ap.add_argument('--rec', type=float, default=0.0)     # días: peso exp(-antigüedad / rec) a las horas del train (lo reciente se parece más a julio)
     ap.add_argument('--k3', type=float, default=1.0)      # peso extra en la pérdida de las horas que evalúa Kaggle (00, 03, ..., 21 UTC)
+    ap.add_argument('--deriv', action='store_true')       # dos canales más del GFS: presión de vapor (humedad absoluta) y rapidez del viento
     ap.add_argument('--vw', default='')                   # pesos de RH,T,U,V en la pérdida, p. ej. 0.5,0.5,1.5,1.5 (red especialista en viento)
     a = ap.parse_args()
     global OFFS
@@ -94,6 +95,12 @@ def main():
     name = a.name or f"E2{'full' if a.full else 'val'}_s{a.seed}"
     tr = np.load(os.path.join(DATA, 'train.npz')); st = np.load(os.path.join(DATA, 'static.npz'))
     Xtr, Ytr, ttr = tr['X'], tr['Y'], tr['times'].astype(str); Xte = te['X']
+    if a.deriv:   # la humedad relativa mezcla agua y temperatura; la presión de vapor (Magnus) es el agua sola y cambia suave con la altura
+        def deriv(X):
+            es = 6.112 * np.exp(17.67 * (X[..., 1] - 273.15) / (X[..., 1] - 29.65))
+            return np.concatenate([X, (np.clip(X[..., 0], 1, 100) / 100 * es)[..., None], np.hypot(X[..., 2], X[..., 3])[..., None]], -1).astype(np.float32)
+        Xtr, Xte = deriv(Xtr), deriv(Xte)
+    NV = Xtr.shape[-1]
     val = ttr >= '2024061600'; trn = np.ones_like(val) if a.full else ~val
     if a.trn_end: trn = trn & (ttr < a.trn_end)
     htr, hte = hour(ttr), hour(tte)
@@ -123,12 +130,12 @@ def main():
         sn, se = np.gradient(caja(2), dy, dx)                                         # pendiente suavizada (unos 15 km)
         DZ = torch.tensor(np.stack([dze, dzn, se, sn]) * 5, dtype=torch.float32, device=DEV)[None]   # x5: quedan en el orden de 1
         MUV = torch.tensor(mu[2:4], dtype=torch.float32, device=DEV)[None, :, None, None]; SDV = torch.tensor(sd[2:4], dtype=torch.float32, device=DEV)[None, :, None, None]
-        C0 = OFFS.index(0) * 4
+        C0 = OFFS.index(0) * NV
     STAT = torch.tensor(stat, device=DEV)[None]
     glat, glon = st['gfs_lats'], st['gfs_lons']
     gy = (LAT - glat[0]) / (glat[-1] - glat[0]) * 2 - 1; gx = (LON - glon[0]) / (glon[-1] - glon[0]) * 2 - 1
     GRID = torch.tensor(np.stack([gx, gy], -1)[None], dtype=torch.float32, device=DEV)
-    CIN = len(OFFS) * 4 + 2
+    CIN = len(OFFS) * NV + 2
 
     # Base que la red corrige: climatología por hora (anom) o GFS interpolado + residuo medio por hora (res).
     # 'res' sigue al GFS cuando cambia la estación (julio queda fuera del rango del train).
@@ -139,7 +146,7 @@ def main():
             out.append(F.grid_sample(x, G.expand(len(x), -1, -1, -1), align_corners=True).permute(0, 2, 3, 1).numpy())
         return np.concatenate(out)
     if a.target == 'res':
-        Gtr, Gte = interp(Xtr), interp(Xte); Dr = Ytr[trn] - Gtr[trn]
+        Gtr, Gte = interp(Xtr[..., :4]), interp(Xte[..., :4]); Dr = Ytr[trn] - Gtr[trn]
         rc = np.stack([Dr[htr[trn] == k].mean(0) for k in range(24)]).astype(np.float32); del Dr
         Btr, Bte = (Gtr + rc[htr]).astype(np.float32), (Gte + rc[hte]).astype(np.float32)
     else:
@@ -431,9 +438,53 @@ def kaggle_plan_final():
     print('LISTO', flush=True)
 
 
+def kaggle_plan_v12():
+    """Plan v12: variantes sobre la receta del entrenamiento final ('todo' de v10: 0.3887 con 2 semillas · 0.2814 a 1 mes).
+    Regularización, tamaño, calendario más largo, peso a lo reciente y dos canales derivados del GFS."""
+    T = tuple(FINAL['extra'])
+    kaggle_variantes('v12', {k: T + v for k, v in {
+        'rec': ('--rec', '60'), 'drop25': ('--drop', '0.25'), 'wd2': ('--wd', '0.2'), 'mixup1': ('--mixup', '1.0'), 'ph12': ('--ph', '12'),
+        'deriv': ('--deriv',), 'bs32': ('--bs', '32'), 'ruido': ('--noise', '0.05'), 'w96': ('--width', '96'), 'largo': ('--epochs', '40')}.items()})
+
+
+def kaggle_plan_r2():
+    """Segunda ronda de alumnas (Q). Misma receta que las alumnas P del plan 'final', pero la maestra ya no es el promedio de las
+    redes maestras sino la mezcla completa (ridges + maestras + alumnas + modelo de las 00 UTC), que es mejor: 0.4088 contra 0.3992
+    en validación. Las predicciones de la maestra se leen de una carpeta (E19_hora0_val.npy y _test.npy; E18_mezclagap_val.npy
+    para la validación a 1 mes): en Kaggle, un dataset privado adjunto; en el notebook reproducible, la carpeta de salidas."""
+    import subprocess, sys, json
+    run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
+    m = glob.glob('/kaggle/input/**/E19_hora0_test.npy', recursive=True); D = os.path.dirname(m[0]) if m else SUBS
+    humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + (('--limit', '48', '--width', '16') if humo else ())
+    ks = FINAL['cfgs'].split(','); nQ = FINAL['semillas'][1]
+    cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
+           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),
+           'E9': ('--arch', 'res', '--offs=-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12'),
+           'E6': ('--arch', 'unet', '--lr', '4e-4')}
+    base = ('--epochs', '30', '--wd', '0.05', '--drop', '0.1', '--target', 'res', '--pw', '0.5')
+    stop = lambda n: ('--stop', '1' if humo else str(n))
+    maestra, maestra_gap = os.path.join(D, 'E19_hora0'), os.path.join(D, 'E18_mezclagap')
+    print('maestra:', maestra, flush=True); res = {}
+    def mejor(n):
+        try: return json.load(open(os.path.join(SUBS, f'{n}_best.json')))
+        except Exception as e: return {'error': str(e)}
+    for k in ks:
+        c = (*base, *cfg[k], *extra)
+        run(*c, *stop(30), '--pseudo', maestra, '--name', f'{k}Qval_s0')
+        run(*c, *stop(22), '--pseudo', maestra_gap, '--trn_end', '2024051600', '--name', f'{k}Qgap_s0')
+        b = mejor(f'{k}Qval_s0'); ep = int(b.get('epoch', 28))
+        res[f'{k}Q'] = {'val_s0': b, 'gap_s0': mejor(f'{k}Qgap_s0'), 'epoca_final': ep}
+        print('RESUMEN r2', f'{k}Q', res[f'{k}Q'], flush=True); json.dump(res, open(os.path.join(SUBS, 'resumen_r2.json'), 'w'), indent=1)
+        for s in range(nQ): run(*c, *stop(ep), '--pseudo', maestra, '--full', '--seed', str(s), '--name', f'{k}Qfull_s{s}')
+    borrar = glob.glob(os.path.join(SUBS, '*.csv'))
+    for pat in ('*val_s*_test.npy', '*gap_s*_test.npy', '*val_s*.pt', '*gap_s*.pt'): borrar += glob.glob(os.path.join(SUBS, pat))
+    for f in borrar: os.remove(f)
+    print('LISTO', flush=True)
+
+
 PLAN = 'v7'   # plan que corre en Kaggle cuando el script se lanza sin argumentos
 
 if __name__ == '__main__':
     import sys
-    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'final': kaggle_plan_final}.get(PLAN, kaggle_plan)()
+    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'v12': kaggle_plan_v12, 'final': kaggle_plan_final, 'r2': kaggle_plan_r2}.get(PLAN, kaggle_plan)()
     else: main()
