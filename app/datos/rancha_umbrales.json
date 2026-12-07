@@ -1,0 +1,79 @@
+{
+  "titulo": "Unidades de tizón (blight units) del pronóstico de simulación SimCast para la rancha o tizón tardío de la papa (Phytophthora infestans)",
+  "revisado": "2026-12-07",
+  "fuente": {
+    "cita": "Fry, W. E., Apple, A. E., y Bruhn, J. A. (1983). Evaluation of potato late blight forecasts modified to incorporate host resistance and fungicide weathering. Phytopathology, 73(7), 1054-1059.",
+    "doi": "10.1094/Phyto-73-1054",
+    "enlace": "https://www.apsnet.org/publications/phytopathology/backissues/Documents/1983Articles/Phyto73n07_1054.PDF",
+    "donde": "Tabla 1 (página 1055): unidades de tizón. Tabla 3 (página 1056): reglas de decisión.",
+    "como_se_copio": "El PDF es una imagen escaneada. La tabla se leyó celda por celda de la página 1055 y se comparó con la copia en texto de UC IPM (ver otras_fuentes); coinciden en todas las celdas."
+  },
+  "otras_fuentes": [
+    {
+      "para_que": "Copia en texto de las mismas tablas 1, 2 y 3 (modelo 3 de 16, Fry et al. 1983), con las limitaciones del método.",
+      "cita": "University of California, Statewide IPM Program (UC IPM). Models: Diseases. Potato late blight.",
+      "enlace": "https://ipm.ucanr.edu/DISEASE/DATABASE/potatolateblight.html"
+    },
+    {
+      "para_que": "Uso en el Perú por el Centro Internacional de la Papa (CIP) y el SENAMHI: su herramienta GEOSIMCAST calcula las unidades de tizón (UT) con las horas de humedad relativa alta y la temperatura promedio en esas horas.",
+      "cita": "Giraldo, D., Juarez, H., Pérez, W., Trebejo, I., Yzarra, W., y Forbes, G. (2010). Severidad del tizón tardío de la papa (Phytophthora infestans) en zonas agrícolas del Perú asociado con el cambio climático. Revista Peruana Geo-Atmosférica RPGA, (2), 56-67. SENAMHI.",
+      "enlace": "https://web2.senamhi.gob.pe/rpga/pdf/2010_vol02/art5.pdf"
+    },
+    {
+      "para_que": "Síntomas en la hoja (manchas pardas que empiezan en bordes y puntas; con humedad alta, crecimiento blanquecino en el envés) y tipos de fungicida. De aquí sale el paso \"revisa las hojas\" del plan.",
+      "cita": "Pérez, W., y Forbes, G. (2010). Potato late blight: technical manual. International Potato Center (CIP), Lima. ISBN 978-92-9060-391-7.",
+      "enlace": "https://cipotato.org/wp-content/uploads/2014/08/005446.pdf"
+    }
+  ],
+  "humedad_alta_pct": 90,
+  "periodo": "24 horas, de las 12:00 a las 12:00 del día siguiente",
+  "nota_original": "High relative humidity >=90%. Blight unit estimation period is 24 hr (1200 hours to 1200 hours).",
+  "resistencias": {
+    "S": "susceptible",
+    "MS": "moderadamente susceptible",
+    "MR": "moderadamente resistente"
+  },
+  "columnas": "Para cada temperatura promedio (°C) y resistencia del cultivar: horas consecutivas con humedad relativa >= 90 % que dan 0, 1, 2, 3, 4, 5, 6 o 7 unidades de tizón. Las celdas van como están impresas en la fuente. En la columna de 0 unidades la fuente imprime un solo número: es el máximo de horas que todavía da 0.",
+  "tabla": [
+    {"temperatura": ">27",   "S":  {"0": "24"}, "MS": {"0": "24"}, "MR": {"0": "24"}},
+    {"temperatura": "23-27", "S":  {"0": "6", "1": "7-9", "2": "10-12", "3": "13-15", "4": "16-18", "5": "19-24"},
+                             "MS": {"0": "9", "1": "10-18", "2": "19-24"},
+                             "MR": {"0": "15", "1": "16-24"}},
+    {"temperatura": "13-22", "S":  {"0": "6", "5": "7-9", "6": "10-12", "7": "13-24"},
+                             "MS": {"0": "6", "1": "7", "2": "8", "3": "9", "4": "10", "5": "11-12", "6": "13-24"},
+                             "MR": {"0": "6", "1": "7", "2": "8", "3": "9", "4": "10-12", "5": "13-24"}},
+    {"temperatura": "8-12",  "S":  {"0": "6", "1": "7", "2": "8-9", "3": "10", "4": "11-12", "5": "13-15", "6": "16-24"},
+                             "MS": {"0": "6", "1": "7-9", "2": "10-12", "3": "13-15", "4": "16-18", "5": "19-24"},
+                             "MR": {"0": "9", "1": "10-12", "2": "13-15", "3": "16-24"}},
+    {"temperatura": "3-7",   "S":  {"0": "9", "1": "10-12", "2": "13-15", "3": "16-18", "4": "19-24"},
+                             "MS": {"0": "12", "1": "13-24"},
+                             "MR": {"0": "18", "1": "19-24"}},
+    {"temperatura": "<3",    "S":  {"0": "24"}, "MS": {"0": "24"}, "MR": {"0": "24"}}
+  ],
+  "regla_de_decision": {
+    "original": "Fungicide should be applied if fungicide has not been applied within 5 days AND cumulative blight units since last spray exceed: 30 (susceptible), 35 (moderately susceptible), 40 (moderately resistant) OR cumulative fungicide units since last spray exceed: 15, 20, 25.",
+    "dias_minimos_entre_fumigaciones": 5,
+    "unidades_de_tizon_acumuladas": {"S": 30, "MS": 35, "MR": 40},
+    "unidades_de_fungicida_acumuladas": {"S": 15, "MS": 20, "MR": 25},
+    "usa_qasa": "Solo la parte de las unidades de tizón. Las unidades de fungicida (tabla 2 de la fuente) dependen de la lluvia diaria en milímetros, y el modelo de Qasa no predice lluvia."
+  },
+  "lectura_de_qasa": [
+    "Todo lo de esta lista lo decide el equipo, no la fuente.",
+    "Temperatura: la fuente da rangos de grados enteros (3-7, 8-12, 13-22, 23-27). El promedio de las horas húmedas se redondea al grado entero más cercano antes de buscarlo en la tabla.",
+    "Humedad: el valor del modelo se redondea al entero antes de compararlo con 90 %.",
+    "Horas húmedas: en cada periodo de 12:00 a 12:00 (hora de Perú) se buscan las rachas de horas seguidas con humedad relativa >= 90 %. Si hay más de una racha, se usa la que da más unidades.",
+    "Semáforo. Rojo: la regla de la tabla 3 se cumple hoy o se cumplirá dentro de los próximos tres periodos del pronóstico (más de 30, 35 o 40 unidades acumuladas desde la última fumigación y al menos 5 días sin fumigar). Ámbar: el pronóstico suma unidades de tizón, pero la regla todavía no se cumple. Verde: el pronóstico no suma unidades.",
+    "\"Fumiga antes del <día>\": el día en que, según el pronóstico, las unidades acumuladas pasan el umbral. La fuente decide con el tiempo ya medido; Qasa adelanta el aviso con el pronóstico.",
+    "Última fumigación: la dice el agricultor (hoy, ayer, hace 3, 5, o 7 días o más). Con \"7 días o más\" se cuentan solo los últimos 7 días, que es lo que Qasa calcula hacia atrás; si pasó más tiempo, lo acumulado real es mayor.",
+    "Resistencia de la variedad: la elige el agricultor. Si no sabe, se usa \"susceptible\", que es la que avisa antes."
+  ],
+  "limitaciones": [
+    "La alerta depende de qué tan bien predice el modelo la humedad alta (>= 90 %). Lo medido está en app/datos/rancha_validacion.json.",
+    "La fuente mide la humedad dentro del cultivo. El modelo de Qasa da la humedad del aire a 2 m en celdas de 3 km: dentro del follaje suele haber más humedad, así que la alerta puede quedarse corta.",
+    "El método se hizo para el fungicida clorotalonil (de contacto) y no fue desarrollado para decidir la primera fumigación de la campaña (UC IPM, \"Current limitations\").",
+    "No se usan las unidades de fungicida porque el modelo no predice lluvia: si llueve fuerte después de fumigar, el producto se lava y hay que revisar antes.",
+    "El artículo del CIP y el SENAMHI (Giraldo et al., 2010) cuenta las horas con humedad mayor de 85 %. Aquí se usa el 90 % de la tabla original de Fry et al. (1983).",
+    "No se usan los criterios europeos de Smith ni de Hutton: piden temperaturas mínimas de 10 °C, que casi no se dan en la puna.",
+    "El modelo se entrenó con datos de febrero a junio de 2024; diciembre queda fuera de ese periodo."
+  ]
+}

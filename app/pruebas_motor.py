@@ -7,7 +7,9 @@ Arma noches sintéticas, de templadas a muy frías y de secas a húmedas, y revi
   1. el SMS cabe en un solo mensaje (160 caracteres del alfabeto GSM) en los 49 sectores, todos los perfiles y los 3 colores;
   2. el plan de acción sale solo con ámbar o rojo, y un "Ya lo hice" se guarda, se lee y se puede desmarcar;
   3. las horas de riesgo, las horas bajo 0 °C y el tipo de helada son coherentes con el semáforo;
-  4. la caché en disco del GFS: se guarda cada descarga y, si Open-Meteo falla, se usa la última con su fecha.
+  4. la caché en disco del GFS: se guarda cada descarga y, si Open-Meteo falla, se usa la última con su fecha;
+  5. la rancha de la papa: la tabla de unidades de tizón se lee como está en la fuente, la regla de fumigar se cumple
+     cuando toca y el SMS cabe en un solo mensaje.
 """
 import sys
 import tempfile
@@ -89,6 +91,7 @@ def revisar():
             pass
     print('"Ya lo hice": se guarda, se desmarca y rechaza prácticas de otro plan')
     revisar_cache()
+    revisar_rancha()
     print("Todo en orden.")
 
 
@@ -136,6 +139,101 @@ def revisar_cache():
     finally:
         P.get_gfs_forecast, P.CACHE = original
     print("Caché del GFS: se guarda cada descarga; con la red caída se usa la última copia y se dice de cuándo es")
+
+
+def revisar_rancha():
+    """Rancha de la papa (app/rancha.py): tabla de Fry et al. (1983), periodos de 12:00 a 12:00, regla de decisión y SMS."""
+    from datetime import datetime, timedelta
+    import rancha as R
+
+    # 1. La tabla, celda por celda, como está impresa en la fuente (se escribe aquí otra vez, aparte del JSON).
+    fuente = {
+        ">27":   {"S": "24", "MS": "24", "MR": "24"},
+        "23-27": {"S": "6 7-9 10-12 13-15 16-18 19-24", "MS": "9 10-18 19-24", "MR": "15 16-24"},
+        "13-22": {"S": "6 - - - - 7-9 10-12 13-24", "MS": "6 7 8 9 10 11-12 13-24", "MR": "6 7 8 9 10-12 13-24"},
+        "8-12":  {"S": "6 7 8-9 10 11-12 13-15 16-24", "MS": "6 7-9 10-12 13-15 16-18 19-24", "MR": "9 10-12 13-15 16-24"},
+        "3-7":   {"S": "9 10-12 13-15 16-18 19-24", "MS": "12 13-24", "MR": "18 19-24"},
+        "<3":    {"S": "24", "MS": "24", "MR": "24"},
+    }
+    grados = {">27": [28, 30, 35], "23-27": [23, 25, 27], "13-22": [13, 18, 22], "8-12": [8, 10, 12], "3-7": [3, 5, 7], "<3": [2, 0, -5]}
+    celdas = 0
+    for clase, por in fuente.items():
+        for r, texto in por.items():
+            espera = {}
+            for u, celda in enumerate(texto.split()):
+                if celda == "-": continue
+                a, _, b = celda.partition("-"); a, b = int(a), int(b or a)
+                for h in range(0 if u == 0 else a, b + 1): espera[h] = u
+                celdas += 1
+            assert sorted(espera) == list(range(25)), (clase, r)
+            for g in grados[clase]:
+                for h in range(25):
+                    assert R.unidades(h, g, r) == espera[h], (clase, r, g, h, R.unidades(h, g, r), espera[h])
+    assert R.unidades(12, 22.4, "S") == 6 and R.unidades(12, 22.6, "S") == 2      # el promedio se redondea al grado entero
+    assert R.unidades(24, 2.4, "S") == 0 and R.unidades(24, 2.6, "S") == 4
+    assert max(R.unidades(h, g, r) for h in range(25) for g in range(-5, 36) for r in R.RESISTENCIAS) == 7
+    assert R.ACUMULADO == {"S": 30, "MS": 35, "MR": 40} and R.DIAS_MIN == 5 and R.HR_ALTA == 90
+
+    # 2. Periodos de 12:00 a 12:00 (hora de Perú). 10 días de horas, del 1 al 10 de diciembre de 2026.
+    ini = datetime(2026, 12, 1, 17)                                  # 17 UTC = 12:00 en Perú
+    times = [f"{ini + timedelta(hours=h):%Y%m%d%H}" for h in range(240)]
+
+    def serie(humedas_por_dia, temp=10.0):
+        """Cada día: tantas horas seguidas de humedad 95 % desde las 6 p. m.; el resto, 60 %."""
+        rh = np.full(240, 60.0)
+        for d, n in enumerate(humedas_por_dia): rh[d * 24 + 6: d * 24 + 6 + n] = 95.0
+        return rh, np.full(240, temp)
+
+    rh, tc = serie([16] * 10)                                        # 16 h a 10 °C: 6 unidades (S), 4 (MS), 3 (MR) cada día
+    dias = R.periodos(times, rh, tc)
+    assert len(dias) == 10 and all(d["completo"] and d["humedas"] == 16 and d["u"] == {"S": 6, "MS": 4, "MR": 3} for d in dias), dias[0]
+    assert str(dias[0]["dia"]) == "2026-12-02" and dias[0]["temp"] == 10.0
+    rh2 = rh.copy(); rh2[8] = 89.4; rh2[30 + 5] = 89.6                # 89,4 % corta la racha; 89,6 % se redondea a 90 y cuenta
+    d2 = R.periodos(times, rh2, tc)
+    assert d2[0]["humedas"] == 13 and d2[0]["total"] == 15 and d2[1]["humedas"] == 16, (d2[0], d2[1])
+    assert not R.periodos(times[:30], rh[:30], tc[:30])[1]["completo"]      # un periodo sin sus 24 horas no decide nada
+
+    # 3. La regla: más de 30 unidades acumuladas desde la última fumigación Y 5 días o más sin fumigar.
+    ahora = datetime(2026, 12, 8, 6)                                 # martes 8, 6 a. m.: pasados, los periodos del 2 al 7
+    e = R.decidir(dias, ahora, "S", 7)                               # cuentan del 2 al 7: 36 unidades, ya pasó de 30
+    assert e["color"] == "rojo" and e["orden"] == "Fumiga hoy" and e["acum"] == 36 and e["umbral"] == 30, e
+    e = R.decidir(dias, ahora, "S", 5)                               # cuentan del 4 al 7: 24; el 8 llega a 30 (no pasa); el 9, a 36
+    assert e["color"] == "rojo" and e["acum"] == 24 and str(e["cruce"]) == "2026-12-09" and e["orden"] == "Fumiga hoy", e
+    e = R.decidir(dias, ahora, "S", 3)                               # del 6 al 10 suman 30: no pasa de 30 en el pronóstico
+    assert e["color"] == "ambar" and e["acum"] == 12 and e["final"] == 30, e
+    e = R.decidir(dias, ahora, "S", 1)                               # fumigó ayer: aunque sume, no toca antes de 5 días
+    assert e["color"] == "ambar" and e["fumigar"] is None, e
+    e = R.decidir(dias, ahora, "MR", 7)                              # resistente: 18 + 9 = 27 de 40
+    assert e["color"] == "ambar" and e["final"] == 27 and e["umbral"] == 40, e
+    rh3, _ = serie([16] * 4 + [0, 0, 16, 16, 16, 16])                # 4 días húmedos, dos secos y otra vez húmedos
+    e = R.decidir(R.periodos(times, rh3, tc), datetime(2026, 12, 7, 13), "S", 7)   # lunes 7, 1 p. m.: lleva 24; el 8 llega a 30 y el 9 pasa
+    assert e["color"] == "rojo" and e["acum"] == 24 and str(e["cruce"]) == "2026-12-09" and e["orden"] == "Fumiga antes del miércoles 9", e
+    e = R.decidir(R.periodos(times, rh3, tc), datetime(2026, 12, 8, 13), "S", 7)   # un día después: mañana pasa el límite
+    assert e["color"] == "rojo" and e["acum"] == 30 and e["orden"] == "Fumiga hoy" and "mañana" in e["dato"], e
+    seco = R.decidir(R.periodos(times, *serie([0] * 10)), ahora, "S", 7)
+    assert seco["color"] == "verde" and seco["acum"] == 0 and not R.plan(seco), seco
+    frio = R.decidir(R.periodos(times, *serie([24] * 10, temp=1.0)), ahora, "S", 7)     # muy húmedo pero bajo 3 °C: 0 unidades
+    assert frio["color"] == "verde", frio
+    caso = R.decidir(dias, ahora, "S", 7, relativo=False)            # en una fecha pasada no se dice "hoy"
+    assert caso["orden"] == "Fumiga el martes 8", caso
+
+    # 4. SMS, plan y textos en todos los sectores y todas las combinaciones.
+    vistos, largo, peor = set(), 0, ""
+    for horas in ([0] * 10, [8] * 10, [16] * 10, [16] * 5 + [0] * 5, [0] * 6 + [12] * 4):
+        dd = R.periodos(times, *serie(horas))
+        for r in R.RESISTENCIAS:
+            for f in R.FUMIGO:
+                e = R.decidir(dd, ahora, r, f); vistos.add(e["color"])
+                assert bool(R.plan(e)) == (e["color"] != "verde")
+                assert (e["fumigar"] is not None) == (e["color"] == "rojo")
+                for s in SECTORES + [dict(sector="A 12 km de Chavín de Huántar")]:
+                    t = R.sms(e, s["sector"])
+                    assert len(t) <= H.SMS_MAX and not set(t) - H.GSM7 and t.endswith("."), t
+                    if len(t) > largo: largo, peor = len(t), t
+                    c = R.compacto(e, s["sector"]); assert c["voz"] and c["msg"] and c["orden"]
+    assert vistos == {"rojo", "ambar", "verde"}, vistos
+    print(f"Rancha: {celdas} celdas de la tabla de Fry et al. (1983) leídas como en la fuente; la regla de fumigar y el semáforo, coherentes.")
+    print(f"Rancha: ningún SMS pasa de {H.SMS_MAX} caracteres. El más largo tiene {largo}:\n  {peor}")
 
 
 if __name__ == "__main__":
