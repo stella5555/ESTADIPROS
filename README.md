@@ -8,7 +8,7 @@ Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóst
 
 ![Qasa: la chacra dibujada, la alpaca guía con la orden para el agricultor y el relieve de la Cordillera Blanca en 3D con la helada de la noche](docs/qasa_chacra.png)
 
-- **Integrantes:** Hilary Penelope Cruz, Yuriko Paucar Diaz [PENDIENTE: confirmar los nombres completos y agregar a quien falte]
+- **Integrantes:** Hilary Penelope Cruz Cruz, Yuriko Odalis Paucar Dias
 - **Video pitch:** [PENDIENTE: link]
 - **Reporte del producto:** [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md)
 

@@ -2,9 +2,8 @@
 
 **Integrantes:**
 
-- Hilary Penelope Cruz
-- Yuriko Paucar Diaz
-- [PENDIENTE: confirmar los nombres completos y agregar a quien falte]
+- Hilary Penelope Cruz Cruz
+- Yuriko Odalis Paucar Dias
 
 **Producto:** Qasa · Escudo contra Heladas. Se ejecuta en local en 4 pasos, ver el [README](README.md).
 
