@@ -12,6 +12,7 @@ Solo usa la biblioteca estándar de Python. Sirve la interfaz (app/web/) y tres 
   /api/accion    guarda un "Ya lo hice" del plan de acción · /api/campo junta reportes y acciones para el municipio
 """
 import argparse
+import csv
 import gzip
 import json
 import os
@@ -45,6 +46,24 @@ CUANDO = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche", 2: "Pasado ma
 CORTO = {-1: "Anoche", 0: "Hoy", 1: "Mañana", 2: "Pasado"}
 
 SECTORES = H.cargar_sectores()
+
+
+def _exposicion():
+    """Habitantes (Censo 2017) y alpacas (CENAGRO 2012) del distrito de cada sector. Fuente: INEI; el detalle está en
+    app/datos/exposicion_inei_LEEME.txt. No entra al modelo: solo ordena la ayuda en la vista Municipio.
+    Si falta algún archivo o algún sector, no se entrega nada y la interfaz omite la columna (no se inventan cifras)."""
+    try:
+        with open(H.DATOS / "exposicion_inei.csv", encoding="utf-8") as f:
+            distritos = {d["ubigeo"]: d for d in csv.DictReader(f)}
+        with open(H.DATOS / "sector_distrito.csv", encoding="utf-8") as f:
+            de = {x["sector"]: distritos[x["ubigeo"]] for x in csv.DictReader(f)}
+        return {s["sector"]: dict(distrito=de[s["sector"]]["distrito"], ubigeo=de[s["sector"]]["ubigeo"],
+                                  pob=int(de[s["sector"]]["poblacion_2017"]), alp=int(de[s["sector"]]["alpacas_2012"])) for s in SECTORES}
+    except (OSError, KeyError, ValueError):
+        return {}
+
+
+EXPOSICION = _exposicion()
 STATIC = dict(np.load(RAIZ / "data" / "static.npz"))
 DEM = STATIC["dem"].astype(float)
 SESGO = np.vectorize(lambda a: H.error_modelo(a)[0])(DEM)      # sesgo de la mínima por altura, medido en validación
@@ -72,7 +91,7 @@ def modelo():
 def malla():
     return dict(filas=DEM.shape[0], columnas=DEM.shape[1], dem=[int(v) for v in DEM.ravel()],
                 lats=[round(float(v), 5) for v in STATIC["wrf_lats"]], lons=[round(float(v), 5) for v in STATIC["wrf_lons"]],
-                sectores=[dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"]) for s in SECTORES],
+                sectores=[dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"], **EXPOSICION.get(s["sector"], {})) for s in SECTORES],
                 perfiles={p: dict(nombre=d["nombre"], emoji=EMOJIS[p], tipo=d["tipo"], fuente=d["fuente"],
                                   fases=[dict(clave=f, nombre=v["nombre"], emoji=EMOJIS[f], critico=v["critico"], fuerte=v["fuerte"]) for f, v in d["fases"].items()])
                           for p, d in H.PERFILES.items()},
