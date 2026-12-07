@@ -127,6 +127,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 
 .globo-alpaca h1 { margin: 2px 0; font-size: 1.15rem; line-height: 1.18; }
 .globo-alpaca .orden { margin: 0 0 6px; font-size: 0.92rem; font-weight: 600; color: #fff; }
+.viento-sens {
+  display: inline-block; margin: 0 0 6px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(159, 232, 255, 0.14); border: 1px solid rgba(159, 232, 255, 0.35);
+  font-size: 0.8rem; font-weight: 600; color: var(--hielo);
+}
 .globo-msg { margin: 0; font-size: 0.82rem; color: #dbe2f7; line-height: 1.35; }
 .globo-nota { margin: 4px 0 0; font-size: 0.72rem; color: var(--tenue); font-style: italic; }
 
