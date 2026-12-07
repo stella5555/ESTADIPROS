@@ -39,7 +39,7 @@ EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱"
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".mp3": "audio/mpeg",
          ".json": "application/json; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
-API = 3          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
+API = 4          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
 HORAS_VIVO = 84  # horas de GFS hacia adelante: alcanzan para tres noches completas (hoy, mañana y pasado mañana)
 CUANDO = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche", 2: "Pasado mañana en la noche"}
 CORTO = {-1: "Anoche", 0: "Hoy", 1: "Mañana", 2: "Pasado"}
@@ -107,7 +107,7 @@ def _etiqueta(hoy, caso):
 def _compacto(e, s, cuando, tend=None):
     p = H.PERFILES[e["perfil"]]; serie = e["serie_st"] if p["variable"] == "sensacion" else e["serie_T"]
     t, o = H.titular(e); r1 = lambda v: round(float(v), 1)
-    return dict(c=e["color"], p=min(99, round(100 * e["prob"])), nivel=H.nivel_riesgo(e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]), rh=round(e["rh"]),
+    return dict(c=e["color"], p=min(99, round(100 * e["prob"])), pf=min(99, round(100 * e["prob_fuerte"])), nivel=H.nivel_riesgo(e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]), rh=round(e["rh"]),
                 hmin=H.hora_12(e["hora_min"]), kmin=int(np.argmin(serie)), lim=H.hora_12(e["limite"]), lim_iso=e["limite"].isoformat(),
                 gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]),
                 serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], vientos=[round(float(x)) for x in e["serie_viento"]],
