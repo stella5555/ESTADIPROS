@@ -11,6 +11,8 @@ Solo usa la biblioteca estándar de Python. Sirve la interfaz (app/web/) y tres 
   /api/punto     la misma evaluación para cualquier celda de 3 km (cuando el usuario toca su chacra en el relieve)
   /api/reporte   guarda el reporte "¿heló?" del agricultor · /api/reportes los lista para el municipio
   /api/accion    guarda un "Ya lo hice" del plan de acción · /api/campo junta reportes y acciones para el municipio
+  /api/rancha    rancha de la papa: el mismo modelo, 7 días atrás y 3 adelante, con las unidades de tizón de SimCast
+                 (app/rancha.py). Va aparte de /api/datos porque tarda más; se calcula en segundo plano y se guarda.
 """
 import argparse
 import csv
@@ -28,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 import heladas as H
+import rancha as R
 
 APP = Path(__file__).resolve().parent
 WEB = APP / "web"
@@ -41,8 +44,9 @@ EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱"
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".mp3": "audio/mpeg",
          ".json": "application/json; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
-API = 4          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
+API = 5          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
 HORAS_VIVO = 84  # horas de GFS hacia adelante: alcanzan para tres noches completas (hoy, mañana y pasado mañana)
+RANCHA_REFRESCO_H = 6  # la rancha mira días enteros: su GFS (más largo) se vuelve a bajar cada 6 horas
 REINTENTO_S = 600  # con la red caída se sirve la copia guardada del GFS y la descarga se vuelve a intentar cada 10 minutos
 CUANDO = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche", 2: "Pasado mañana en la noche"}
 CORTO = {-1: "Anoche", 0: "Hoy", 1: "Mañana", 2: "Pasado"}
@@ -75,6 +79,9 @@ _candado = threading.Lock()
 _candado_rep = threading.Lock()
 _modelo = None
 _cache = {}      # (modo, fecha) -> (momento, respuesta en JSON, datos crudos)
+_candado_rancha = threading.Lock()
+_rancha = {}     # (modo, fecha) -> (momento, humedad y temperatura del modelo para la rancha)
+_rancha_json = {}  # (modo, fecha) -> (momento, respuesta en JSON de los 49 sectores)
 
 
 def ahora_lima():
@@ -107,6 +114,11 @@ def malla():
                 margen_hoja=H.MARGEN_HOJA["cultivo"], caso_real=CASO_REAL, modelo=CONFIG.stem, api=API, sms_max=H.SMS_MAX,
                 # Celdas del GFS (27 km) para dibujarlas sobre el mapa, y los dibujos que hay en app/web/assets/
                 gfs_lats=[round(float(v), 4) for v in STATIC["gfs_lats"]], gfs_lons=[round(float(v), 4) for v in STATIC["gfs_lons"]],
+                # Rancha de la papa: lo que se le pregunta al agricultor, la regla y de dónde sale (app/datos/rancha_umbrales.json)
+                rancha=dict(resistencias=[dict(clave=k, nombre=R.NOMBRE_RESISTENCIA[k], tecnico=v, umbral=R.ACUMULADO[k]) for k, v in R.UMBRALES["resistencias"].items()],
+                            fumigo=[dict(dias=k, nombre=v) for k, v in R.NOMBRE_FUMIGO.items()], hr=R.HR_ALTA, dias_min=R.DIAS_MIN,
+                            fuente=R.UMBRALES["fuente"]["cita"], enlace=R.UMBRALES["fuente"]["enlace"], peru=R.UMBRALES["otras_fuentes"][1]["cita"],
+                            validacion=R.VALIDACION),
                 assets=sorted(p.name for p in (WEB / "assets").glob("*") if p.is_file()) if (WEB / "assets").is_dir() else [])
 
 
@@ -277,6 +289,62 @@ def guardar_accion(r):
     return campo(noche)
 
 
+def _rancha_crudo(modo, fecha):
+    """Humedad y temperatura del modelo de 7 días atrás a 3 adelante. En vivo se refresca cada 6 horas; el caso real no cambia."""
+    from pronostico import obtener_rancha
+    with _candado_rancha:
+        c = _rancha.get((modo, fecha))
+        if c and (modo == "caso" or time.time() - c[0] < (REINTENTO_S if c[1].get("sin_red") else RANCHA_REFRESCO_H * 3600)): return c[1]
+        t0 = time.time()
+        with _candado: mo = modelo()
+        # El candado del modelo se toma por trozos: una consulta de heladas espera como mucho a que termine un trozo.
+        d = obtener_rancha(mo, fecha=fecha, refresco_h=RANCHA_REFRESCO_H, candado=_candado, avisar=lambda *a: print(*a, flush=True))
+        _rancha[(modo, fecha)] = (time.time(), d); _rancha_json.pop((modo, fecha), None)
+        if d.get("sin_red"): print(f"Rancha sin conexión con Open-Meteo ({d['sin_red']}): se usa la copia guardada del {cuando_lima(d['descargado'])}", flush=True)
+        print(f"Rancha lista ({modo}{' ' + fecha if fecha else ''}) en {time.time() - t0:.0f} s", flush=True)
+        return d
+
+
+def _armar_rancha(modo, fecha, d, celdas):
+    """La rancha de unas celdas (sectores o un punto): 72 horas de humedad y temperatura, los periodos de 12:00 a 12:00
+    con sus unidades de tizón y la decisión para cada resistencia y cada respuesta de "¿cuándo fumigaste?"."""
+    times = d["times"]; caso = modo == "caso"
+    ahora = datetime.strptime(fecha, "%Y-%m-%d").replace(hour=18) if caso else ahora_lima()      # caso real: las 6 p. m. de esa fecha
+    lima = [H.hora_lima(x) for x in times]; en_punto = ahora.replace(minute=0, second=0, microsecond=0)
+    k0 = next((k for k, x in enumerate(lima) if x >= en_punto), len(lima)); idx = slice(k0, k0 + 72)
+    out, dias = [], []
+    for s in celdas:
+        rh, tc = d["RH"][:, s["fila"], s["columna"]], d["T"][:, s["fila"], s["columna"]]
+        dias, ev = R.evaluar_celda(times, rh, tc, ahora, s["sector"], relativo=not caso)
+        out.append(dict(rh=[int(round(float(x))) for x in rh[idx]], t=[round(float(x), 1) for x in tc[idx]],
+                        dias=[[x["humedas"], x["temp"], x["u"]["S"], x["u"]["MS"], x["u"]["MR"], x["total"]] for x in dias], ev=ev))
+    fin = lambda x: datetime.combine(x["dia"], datetime.min.time()).replace(hour=12)
+    pron = [x["dia"] for x in dias if x["completo"] and fin(x) > ahora][:R.PERIODOS_PRONOSTICO]
+    corto = lambda f: f"{H.DIAS[f.weekday()][:3]} {f.day}"
+    return dict(modo=modo, fecha=fecha, ahora=ahora.isoformat(timespec="minutes"), hoy=str(ahora.date()),
+                h0=lima[k0].isoformat(timespec="minutes") if k0 < len(lima) else None,
+                dias=[dict(k=str(x["dia"]), n=corto(x["dia"]), completo=x["completo"], pasado=fin(x) <= ahora, pron=x["dia"] in pron,
+                           atras=(ahora.date() - x["dia"]).days) for x in dias],
+                hasta=f"{H.DIAS[pron[-1].weekday()]} {pron[-1].day}" if pron else "",
+                gfs_descargado=cuando_lima(d["descargado"]) if d.get("descargado") else None, gfs_copia=bool(d.get("sin_red"))), out
+
+
+def rancha(q):
+    """Respuesta de /api/rancha (bytes JSON): los 49 sectores o, con fila y columna, la celda que eligió el agricultor."""
+    modo = "caso" if q.get("modo") == "caso" else "vivo"; fecha = (q.get("fecha") or CASO_REAL) if modo == "caso" else None
+    d = _rancha_crudo(modo, fecha)
+    if q.get("fila") is not None and q.get("columna") is not None:
+        s = lugar(q["fila"], q["columna"]); r, out = _armar_rancha(modo, fecha, d, [s])
+        r["punto"] = dict(nombre=s["sector"], fila=s["fila"], columna=s["columna"], **out[0])
+        return json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    c = _rancha_json.get((modo, fecha))
+    if c and time.time() - c[0] < 300: return c[1]          # "hoy" y "mañana" cambian con la hora: se rearma cada 5 minutos
+    r, out = _armar_rancha(modo, fecha, d, SECTORES); r["sectores"] = out
+    cuerpo = json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    _rancha_json[(modo, fecha)] = (time.time(), cuerpo)
+    return cuerpo
+
+
 class Manejador(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -301,6 +369,7 @@ class Manejador(BaseHTTPRequestHandler):
             if u.path == "/api/malla": return self._json(malla())
             if u.path == "/api/datos": return self._enviar(datos(q.get("modo"), q.get("fecha")))
             if u.path == "/api/punto": return self._json(punto(q))
+            if u.path == "/api/rancha": return self._enviar(rancha(q))
             if u.path == "/api/reportes":
                 return self._json(leer_reportes(q.get("noche")))
             if u.path == "/api/campo": return self._json(campo(q.get("noche")))
@@ -332,7 +401,12 @@ def main():
     srv = ThreadingHTTPServer((a.host, a.puerto), Manejador)
     url = f"http://localhost:{a.puerto}"
     print(f"Qasa está en {url}  (Ctrl+C para cerrar)", flush=True)
-    threading.Thread(target=lambda: datos("vivo", None), daemon=True).start()   # deja listo el pronóstico de hoy
+    def calentar():                         # deja listo el pronóstico de hoy y, después, la rancha (que tarda más)
+        datos("vivo", None)
+        try: _rancha_crudo("vivo", None)
+        except Exception as ex: print("Rancha:", repr(ex), flush=True)
+
+    threading.Thread(target=calentar, daemon=True).start()
     if not a.sin_navegador: threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try: srv.serve_forever()
     except KeyboardInterrupt: print("\nCerrado.")

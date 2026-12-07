@@ -13,6 +13,9 @@ con su fecha y hora. Si Open-Meteo falla o no hay internet, se usa esa copia y e
   `sin_red`     None si la descarga es de ahora o reciente; si se usó la copia porque falló la red, el motivo
 El GFS es solo la ENTRADA del modelo: nada de esto reentrena nada.
 
+Para la rancha de la papa (app/rancha.py) hace falta más historia: obtener_rancha() trae 7 días hacia atrás y 3 hacia
+adelante, pasa el mismo modelo por trozos y guarda en disco la humedad y la temperatura de 3 km de cada hora.
+
 Para probar la caché sin desconectar el equipo:  QASA_SIN_RED=1 python app/servidor.py
 """
 import os
@@ -37,6 +40,7 @@ def _ahora():
 def leer_copia(ruta=None):
     """La última descarga guardada del GFS de hoy: (X, times, descargado en UTC), o None si no hay o no se puede leer."""
     ruta = Path(ruta or CACHE / "gfs_vivo.npz")
+    if not ruta.exists(): return None
     try:
         with np.load(ruta) as z:
             X, t = z["X"], z["times"]
@@ -64,13 +68,14 @@ def _pedir(horas, pasadas, espera_s=None):
     raise caja.get("error") or TimeoutError(f"Open-Meteo no respondió en {espera_s} segundos")
 
 
-def gfs_vivo(horas, pasadas, refresco_h=3.0):
+def gfs_vivo(horas, pasadas, refresco_h=3.0, nombre="gfs_vivo"):
     """
     El GFS de hoy: (X, times, descargado, sin_red).
     Usa la copia guardada si tiene menos de refresco_h horas (para no gastar el límite de la API); si no, descarga y
     guarda. Si la descarga falla y hay una copia, devuelve la copia, por vieja que sea, con el motivo en `sin_red`.
+    nombre: el archivo de la copia en app/cache/ (la rancha guarda la suya, más larga, en gfs_rancha.npz).
     """
-    ruta = CACHE / "gfs_vivo.npz"; copia = leer_copia(ruta)
+    ruta = CACHE / f"{nombre}.npz"; copia = leer_copia(ruta)
     if copia and _ahora() - copia[2] < timedelta(hours=refresco_h):
         return (*copia, None)
     try:
@@ -82,7 +87,7 @@ def gfs_vivo(horas, pasadas, refresco_h=3.0):
         return (*copia, f"{type(ex).__name__}: {ex}"[:200])
     cuando = _ahora().replace(microsecond=0)             # al segundo, igual que queda escrito en la copia
     CACHE.mkdir(parents=True, exist_ok=True)
-    tmp = ruta.with_name("gfs_vivo.tmp.npz")             # se escribe aparte y se renombra: nunca queda una copia a medias
+    tmp = ruta.with_name(f"{nombre}.tmp.npz")            # se escribe aparte y se renombra: nunca queda una copia a medias
     np.savez_compressed(tmp, X=X, times=t, descargado=np.array(cuando.isoformat(timespec="seconds")))
     os.replace(tmp, ruta)
     return X, t, cuando, None
@@ -111,3 +116,56 @@ def obtener(modelo, fecha=None, horas=48, refresco_h=3.0, anterior=None):
     Y, t = modelo.predecir(X, t); G = modelo.gfs_a_3km(X)
     s = slice(m, len(t) - m)                  # se descartan los bordes, donde la ventana no está completa
     return dict(times=np.asarray(t)[s], Y=Y[s], G=G[s], X=np.asarray(X)[s], descargado=descargado, sin_red=sin_red)
+
+
+def _por_trozos(modelo, X, t, trozo=72, candado=None, avisar=None):
+    """
+    El modelo de Kaggle sobre un periodo largo, de trozo en trozo (cada uno con su margen de horas a los lados).
+    Devuelve la humedad (%) y la temperatura (°C) de 3 km de las horas con ventana completa, y esas horas.
+    candado: se toma solo mientras corre cada trozo, para que el pronóstico de heladas no espere a toda la rancha.
+    """
+    m = modelo.margen(); H = len(t); RH, T = [], []
+    for a in range(m, H - m, trozo):
+        b = min(a + trozo, H - m); s = slice(a - m, b + m)
+        if candado: candado.acquire()
+        try: Y, _ = modelo.predecir(X[s], t[s])
+        finally:
+            if candado: candado.release()
+        RH.append(Y[m:m + b - a, ..., 0].astype(np.float16)); T.append((Y[m:m + b - a, ..., 1] - 273.15).astype(np.float16))
+        if avisar: avisar(f"  rancha: {b - m} de {H - 2 * m} horas")
+    return np.concatenate(RH), np.concatenate(T), np.asarray(t)[m:H - m]
+
+
+def obtener_rancha(modelo, fecha=None, atras_h=180, adelante_h=73, refresco_h=6.0, candado=None, avisar=None):
+    """
+    Humedad y temperatura del modelo, hora por hora, para la rancha de la papa (app/rancha.py).
+      en vivo (fecha=None): desde atras_h horas antes de ahora hasta adelante_h horas después (GFS de Open-Meteo);
+      caso real (fecha='2024-07-28'): de 8 días antes a 4 días después de esa fecha (GFS archivado en Open-Meteo).
+    Devuelve dict(times (UTC), RH (H, 70, 35) en %, T (H, 70, 35) en °C, descargado, sin_red).
+    Lo calculado se guarda en disco: mientras la descarga del GFS sea la misma, no se pasa el modelo otra vez.
+    """
+    m = modelo.margen(); sin_red = None
+    if fecha:
+        f = datetime.strptime(str(fecha), "%Y-%m-%d"); SALIDAS.mkdir(exist_ok=True)
+        ruta = SALIDAS / f"gfs_rancha_{f:%Y%m%d}.npz"; hecho = SALIDAS / f"rancha_{f:%Y%m%d}.npz"
+        if ruta.exists():
+            z = np.load(ruta); X, t = z["X"], z["times"]
+        else:
+            X, t = get_gfs_forecast(start_date=f"{f - timedelta(days=8):%Y-%m-%d}", end_date=f"{f + timedelta(days=4):%Y-%m-%d}")
+            np.savez_compressed(ruta, X=X, times=t)
+        descargado = datetime.fromtimestamp(ruta.stat().st_mtime, timezone.utc).replace(tzinfo=None, microsecond=0)
+    else:
+        X, t, descargado, sin_red = gfs_vivo(adelante_h + m, atras_h + m, refresco_h, "gfs_rancha")
+        hecho = CACHE / "rancha_vivo.npz"
+    sello = descargado.isoformat(timespec="seconds")
+    try:
+        with np.load(hecho) as z:
+            if str(z["descargado"]) == sello and str(z["modelo"]) == modelo.nombre:
+                return dict(times=z["times"], RH=z["RH"].astype(np.float32), T=z["T"].astype(np.float32), descargado=descargado, sin_red=sin_red)
+    except (OSError, ValueError, KeyError, EOFError):
+        pass
+    RH, T, tt = _por_trozos(modelo, X, t, candado=candado, avisar=avisar)
+    hecho.parent.mkdir(parents=True, exist_ok=True); tmp = hecho.with_name(hecho.stem + ".tmp.npz")
+    np.savez_compressed(tmp, RH=RH, T=T, times=tt, descargado=np.array(sello), modelo=np.array(modelo.nombre))
+    os.replace(tmp, hecho)
+    return dict(times=tt, RH=RH.astype(np.float32), T=T.astype(np.float32), descargado=descargado, sin_red=sin_red)
