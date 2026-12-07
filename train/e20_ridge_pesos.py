@@ -10,7 +10,8 @@ ventana (horas cercanas t-1..t+1 fijo en 1, medias t±2..t±4, lejanas t±6). B�
 criterio suma el error cuadrático relativo de las dos validaciones (normal y a 1 mes), como en e12_mezcla.py.
 
 Uso:
-  python train/e20_ridge_pesos.py                      # -> ridge_w_{anom_rbf,anom_lin,res_rbf}.json en la carpeta de salidas
+  python train/e20_ridge_pesos.py                      # -> ridge_w_{anom_rbf,anom_lin,res_rbf}.json en la carpeta de salidas (unos 50 min de CPU)
+  python train/e20_ridge_pesos.py --rapido             # prueba rápida de la cadena (5 min)
   python train/e12_mezcla.py --pesos --final ...       # la mezcla usa esos pesos
 """
 import json, os, sys, time
@@ -48,6 +49,8 @@ def objetivo(trn, obj, s):
 
 
 def main():
+    global FACTORES, VUELTAS, LAMS
+    if "--rapido" in sys.argv: FACTORES, VUELTAS, LAMS = (0.0,), 1, LAMS[::3]   # prueba rápida: solo prueba quitar entradas
     cortes = {"n": ~val, "g": M.t < M.CORTE_GAP}; G = {k: gram(c) for k, c in cortes.items()}; Yv = Y[val]
     for obj, kind in RIDGES:
         T = {k: objetivo(c, obj, G[k][1]) for k, c in cortes.items()}
