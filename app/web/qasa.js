@@ -20,7 +20,7 @@ const S = {
   modo: Q.get('modo') === 'caso' ? 'caso' : 'vivo', vista: Q.get('vista') === 'muni' ? 'muni' : 'chacra',
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion',
   hora: 0, fuente: Q.get('fuente') === 'gfs' ? 'gfs' : 'qasa', idioma: Q.get('idioma') || 'es', jugando: false,
-  subtab: Q.get('abrir') || 'noche',
+  subtab: Q.get('abrir') || 'noche', provincia: Q.get('provincia') || '',
   punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
   protegidos: guardado.protegidos || {}, tutorialVisto: !!guardado.tutorial && !Q.has('tutorial'),
 };
@@ -235,12 +235,14 @@ function brujula(g) {
 
 function dibujarSectores(g, ms) {
   CAJAS.length = 0;
-  const n = nocheActual(), evs = n ? n.ev[S.perfil + '|' + S.fase] : null, ss = S.malla.sectores;
+  const n = nocheActual(), ss = S.malla.sectores;
+  const evs = n ? (S.vista === 'muni' ? muniEvaluaciones(n) : n.ev[S.perfil + '|' + S.fase]) : null;
+  const enProv = k => S.vista !== 'muni' || !S.provincia || ss[k].provincia === S.provincia;
   const pts = ss.map((s, k) => { const p = proyectar(s.x, s.y, s.z + 0.6); s.sx = p[0]; s.sy = p[1]; return [p[2], k]; }).sort((a, b) => b[0] - a[0]);
-  const top = S.vista === 'muni' && evs ? ordenMuni(evs).filter(k => evs[k].c === 'rojo').slice(0, 5) : [];
+  const top = S.vista === 'muni' && evs ? ordenMuni(evs).filter(k => enProv(k) && evs[k].c === 'rojo').slice(0, 5) : [];
   for (const [, k] of pts) {
     const s = ss[k], e = evs && evs[k], col = e ? COLOR[e.c] : '#dfe6ff', sel = !S.punto && k === S.sector, r = sel ? 7.5 : S.vista === 'muni' ? 5 : 3.6;
-    g.globalAlpha = sel || S.vista === 'muni' ? 1 : 0.8;
+    g.globalAlpha = enProv(k) ? (sel || S.vista === 'muni' ? 1 : 0.8) : 0.22;
     g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(s.sx, s.sy); g.lineTo(s.sx, s.sy + (sel ? 12 : 7)); g.stroke();
     if (sel) {
       const pulso = (ms / 1400) % 1; g.strokeStyle = col; g.globalAlpha = 1 - pulso; g.lineWidth = 2.2;
@@ -647,17 +649,49 @@ function pintarChacra() {
   if (mantaPuesta) mantaPuesta.classList.toggle('oculto', !protegido);
 }
 
+function muniEvaluaciones(n) {
+  const papas = n.ev['papa|floracion'] || Object.values(n.ev)[0];
+  const crias = n.ev['crias|recien_nacidas'] || papas;
+  return papas.map((ep, k) => {
+    const ec = crias[k];
+    const ganaCrias = ec.p > ep.p || (ec.p === ep.p && ec.v < ep.v);
+    const peor = ganaCrias ? ec : ep;
+    const motivo = ganaCrias ? 'crias' : 'cultivo';
+    const envio = ganaCrias ? 'frazadas, heno y kit veterinario' : 'plástico y frazadas';
+    return { ...peor, motivo, envio, valorMostrar: ganaCrias ? ec.st : ep.tmin, esCrias: ganaCrias };
+  });
+}
+
+function textoBrigadas(n, ss, evs, ord, prov) {
+  const cta = c => ord.filter(k => evs[k].c === c).length;
+  let txt = `QASA · Defensa Civil${prov ? ' · ' + prov : ''} · ${n.nombre}\n`;
+  txt += `🔴 ${cta('rojo')} en rojo · 🟡 ${cta('ambar')} en ámbar · 🟢 ${cta('verde')} en verde\n`;
+  ord.slice(0, 3).forEach((k, i) => {
+    const e = evs[k], s = ss[k];
+    txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): ${num(e.valorMostrar)} °C · enviar ${e.envio}\n`;
+  });
+  return txt.trim();
+}
+
 function pintarMuni() {
-  const n = nocheActual(), evs = n.ev[S.perfil + '|' + S.fase], ss = S.malla.sectores, ord = ordenMuni(evs);
-  const cta = c => evs.filter(e => e.c === c).length, conDano = S.reportes.filter(r => r.dano !== 'ninguno').length;
+  const n = nocheActual(), ss = S.malla.sectores, evs = muniEvaluaciones(n);
+  const provs = [...new Set(ss.map(s => s.provincia))].sort();
+  if (S.provincia && !provs.includes(S.provincia)) S.provincia = '';
+  const ord = ordenMuni(evs).filter(k => !S.provincia || ss[k].provincia === S.provincia);
+  const cta = c => ord.filter(k => evs[k].c === c).length;
+  const repsVis = S.provincia ? S.reportes.filter(r => r.provincia === S.provincia) : S.reportes;
+  const conDano = repsVis.filter(r => r.dano !== 'ninguno').length;
   const filas = ord.map((k, i) => {
-    const e = evs[k], s = ss[k], ganado = perfilActual().tipo === 'ganado', nrep = S.reportes.filter(r => r.sector === s.nombre).length;
+    const e = evs[k], s = ss[k], nrep = repsVis.filter(r => r.sector === s.nombre).length;
+    const envioHtml = i < 3
+      ? `<span class="envio">📦 Enviar: <b>${esc(e.envio)}</b> (${e.esCrias ? 'riesgo por crías' : 'riesgo por cultivo'})</span>`
+      : '';
     return `<li class="${e.c} ${!S.punto && k === S.sector ? 'sel' : ''}" data-sector="${k}"><span class="n">${i + 1}</span>
-      <span class="nom"><b>${esc(s.nombre)}${nrep ? ' · 📝' + nrep : ''}</b><span>${esc(s.provincia)} · ${miles(s.altura)} m</span></span>
-      <span class="val">${num(ganado ? e.st : e.tmin)} °C<span>${esc(nivelRiesgo(e))} · ${esc(e.hmin)}</span></span></li>`;
+      <span class="nom"><b>${esc(s.nombre)}${nrep ? ' · 📝' + nrep : ''}</b><span>${esc(s.provincia)} · ${miles(s.altura)} m</span>${envioHtml}</span>
+      <span class="val">${num(e.valorMostrar)} °C<span>${esc(nivelRiesgo(e))} · ${esc(e.hmin)}</span></span></li>`;
   }).join('');
-  const reps = S.reportes.length
-    ? S.reportes.slice().reverse().map(r => {
+  const reps = repsVis.length
+    ? repsVis.slice().reverse().map(r => {
         const txt = r.hubo_helada === 'sí' ? (r.dano !== 'ninguno' ? '❄️ heló y hubo daño' : '🌬️ heló, sin daño') : '✅ no heló';
         const hora = (r.registrado || '').slice(11, 16);
         const perf = r.perfil && S.malla.perfiles[r.perfil] ? S.malla.perfiles[r.perfil].nombre.toLowerCase() : '';
@@ -668,13 +702,24 @@ function pintarMuni() {
   const avisoLimite = S.modo === 'vivo'
     ? '<p class="nota-limite">Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</p>'
     : '';
-  $('#panel').innerHTML = fichas(false) + avisoLimite + `
-    <h2>${esc(n.nombre)} · ${ss.length} sectores</h2>
+  const nochesHtml = S.datos.noches.length > 1
+    ? '<div class="noches">' + S.datos.noches.map((x, k) => `<button data-noche="${k}" class="${k === S.noche ? 'on' : ''}">${esc(x.nombre)}</button>`).join('') + '</div>'
+    : '';
+  const opsProv = provs.map(pr => {
+    const cnt = ss.filter(s => s.provincia === pr).length;
+    return `<option value="${esc(pr)}" ${S.provincia === pr ? 'selected' : ''}>${esc(pr)} (${cnt})</option>`;
+  }).join('');
+  $('#panel').innerHTML = nochesHtml + `
+    <div class="muni-filtros">
+      <label>Provincia: <select id="filtroProv" aria-label="Filtrar ranking por provincia"><option value="">Todas (${ss.length})</option>${opsProv}</select></label>
+      <span class="muni-criterio">Peor caso: papa vs crías</span>
+    </div>` + avisoLimite + `
+    <h2>${esc(n.nombre)} · ${ord.length} ${ord.length === 1 ? 'sector' : 'sectores'}</h2>
     <div class="conteo">
       <div class="rojo"><b>${cta('rojo')}</b><span>en rojo</span></div><div class="ambar"><b>${cta('ambar')}</b><span>en ámbar</span></div>
-      <div class="verde"><b>${cta('verde')}</b><span>en verde</span></div><div><b>${S.reportes.length}</b><span>${conDano} con daño</span></div>
+      <div class="verde"><b>${cta('verde')}</b><span>en verde</span></div><div><b>${repsVis.length}</b><span>${conDano} con daño</span></div>
     </div>
-    <div class="acciones"><a class="boton wsp ancho" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(n.muni[S.perfil + '|' + S.fase])}">💬 Enviar el orden a las brigadas</a></div>
+    <div class="acciones"><a class="boton wsp ancho" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(textoBrigadas(n, ss, evs, ord, S.provincia))}">💬 Enviar el orden a las brigadas</a></div>
     <h2>Reportes del campo</h2>${reps}
     <h2>A dónde mandar ayuda primero</h2><ol class="lista">${filas}</ol>`;
 }
@@ -691,6 +736,9 @@ function conviene() {
     : (calma ? `<b>Hoy no hace falta.</b> ${cuenta}` : `<b>Proteger todo te sale caro.</b> ${cuenta} Protege primero lo más valioso.`);
   c.innerHTML += ` <span>Con tus números, conviene proteger desde riesgo ${nivelPorPct(desde).toLowerCase()}.</span>`;
 }
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'filtroProv') { S.provincia = ev.target.value; pintar(); }
+});
 document.addEventListener('input', ev => {
   if (ev.target.id !== 'costo' && ev.target.id !== 'perdida') return;
   S[ev.target.id] = Math.max(0, +ev.target.value || 0); recordar(); conviene();
