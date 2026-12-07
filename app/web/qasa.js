@@ -20,6 +20,8 @@ const plano = t => String(t).replace(/\u00a0/g, ' ');
 const ICO_COLOR = { rojo: 'copo', ambar: 'alerta', verde: 'ok' };
 const NOMBRE_COLOR = { rojo: 'Rojo', ambar: 'Ámbar', verde: 'Verde' };
 const ICO_PERFIL = { papa: 'brote', maiz: 'maiz', crias: 'cria' };
+/* Pueblos de referencia: su nombre va siempre en el mapa, como en cualquier mapa, aunque estén en verde. */
+const PUEBLOS = new Set(['Huaraz', 'Carhuaz', 'Yungay', 'Caraz', 'Recuay', 'Huari', 'Chiquián', 'Aija', 'Chacas', 'San Luis', 'Piscobamba', 'Pomabamba', 'Chavín de Huántar', 'Cátac']);
 const PESTANAS = [['alerta', 'copo', 'Alerta'], ['plan', 'plan', 'Plan'], ['mapa', 'mapa', 'Mapa'], ['avisar', 'megafono', 'Avisar']];
 /* Cómo se cuenta en el municipio cada práctica que el agricultor marcó como hecha. */
 const HECHO = { riego: 'Regó la chacra', cobertura: 'Cubrió los surcos con paja o manta', alistar: 'Tiene lista la paja o la manta',
@@ -552,20 +554,22 @@ function pintarMapa() {
   const evs = muni ? muniEvaluaciones(n) : n.ev[claveEv()], campo = muni ? cuentasCampo() : {};
   const zoom = zoomActual(), enProv = s => !S.provincia || s.provincia === S.provincia;
   const sectores = ss.map((s, i) => ({ fila: s.fila, columna: s.columna, nombre: s.nombre, color: evs[i].c, peso: evs[i].p,
-    sel: !muni && !S.punto && i === S.sector,
+    sel: !muni && !S.punto && i === S.sector, pueblo: PUEBLOS.has(s.nombre) && (S.punto || muni || i !== S.sector),
     rotulo: muni ? enProv(s) && (evs[i].c !== 'verde' || !!S.provincia) : (zoom === 'zona' || evs[i].c === 'rojo') && (!!S.punto || i !== S.sector) }));
   let centro = lugar();
   if (muni) { const v = ss.filter(enProv); centro = { fila: v.reduce((t, s) => t + s.fila, 0) / v.length, columna: v.reduce((t, s) => t + s.columna, 0) / v.length }; }
-  MAPA.pintar({ tema: muni ? 'claro' : 'oscuro', campo: (S.fuente === 'gfs' ? n.G : n.T)[k], gfs: S.fuente === 'gfs', zoom, centro, sectores,
+  MAPA.pintar({ tema: 'claro', campo: (S.fuente === 'gfs' ? n.G : n.T)[k], gfs: S.fuente === 'gfs', zoom, centro, sectores,
     pin: muni ? null : { fila: lugar().fila, columna: lugar().columna, nombre: lugar().nombre, color: e.c },
     marcas: muni ? ss.filter(s => campo[s.nombre]).map(s => ({ fila: s.fila, columna: s.columna, hechos: campo[s.nombre].hechos, helo: campo[s.nombre].helo })) : [] });
   $$('#fuente button').forEach(b => { const on = b.dataset.f === S.fuente; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const bz = $('#btnZoom'); bz.innerHTML = zoom === 'zona' ? `${ico('menos')}<span>Ver todo</span>` : `${ico('mas')}<span>${muni ? 'Acercar' : 'Mi zona'}</span>`;
   bz.setAttribute('aria-label', zoom === 'zona' ? 'Alejar: ver toda la cordillera' : 'Acercar el mapa'); bz.title = bz.getAttribute('aria-label');
   bz.classList.toggle('oculto', muni && !S.provincia);
-  $('#pieMapa').innerHTML = `<span><i class="hielo"></i>bajo 0 °C</span><span><i class="frio"></i>0 a 3 °C</span>
+  $('#pieMapa').innerHTML = `<span class="clases" title="Temperatura del aire en cada celda">${MAPA.leyenda('claro').map(([txt, color]) => `<span><i class="celda" style="--c:${color}"></i>${txt}</span>`).join('')}</span>
+    <span><i class="iso"></i>línea de 0 °C</span>
     <span><i class="f-rojo"></i>rojo</span><span><i class="f-ambar"></i>ámbar</span><span><i class="f-verde"></i>verde</span>
-    <span class="pista">${S.fuente === 'gfs' ? 'Cada cuadro punteado es una celda del pronóstico global: 27 km.' : muni ? 'Toca un sector para ver su detalle.' : 'Toca el mapa para poner ahí tu chacra.'}</span>`;
+    <span class="pista">${S.fuente === 'gfs' ? 'Pronóstico global: un solo dato cada 27 km (cuadros punteados).' : (muni ? 'Toca un sector para ver su detalle.' : 'Toca el mapa para poner ahí tu chacra.') + ' Cada cuadro es una celda del modelo: 3 km.'}</span>
+    <span class="credito">Mapa base de referencia (no entra al modelo): relieve SRTM (NASA y USGS) · ríos, lagos y vías © colaboradores de OpenStreetMap.</span>`;
 }
 function alTocarMapa(d) {
   if (S.vista === 'muni') { if (d.sector !== undefined) hojaAnexo(d.sector); return; }

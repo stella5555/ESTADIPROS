@@ -193,8 +193,10 @@ i.punto.verde, .pie-mapa i.f-verde { background: #2f9e62; border-radius: 50%; }
 .reloj span { color: var(--tenue); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .pie-mapa { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 4px 10px 10px; color: var(--tenue); font-size: .74rem; }
 .pie-mapa span { display: inline-flex; align-items: center; gap: 5px; }
-.pie-mapa i.hielo { background: var(--hielo); border-radius: 3px; }
-.pie-mapa i.frio { background: var(--frio); border-radius: 3px; }
+.pie-mapa .clases { gap: 2px 9px; flex-wrap: wrap; }
+.pie-mapa i.celda { border-radius: 2px; background: linear-gradient(var(--c), var(--c)), #ece8d6; }      /* el color de la celda sobre el tono del mapa */
+.pie-mapa i.iso { width: 18px; height: 0; border-top: 2.5px solid var(--tinta); border-radius: 2px; }
+.pie-mapa .credito { flex-basis: 100%; font-size: .68rem; opacity: .85; }
 .pie-mapa .pista { flex-basis: 100%; color: var(--tinta); font-weight: 600; }
 
 /* ------------------------------------------------------------------ pantallas del agricultor */

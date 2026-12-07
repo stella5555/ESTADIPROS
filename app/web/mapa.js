@@ -1,6 +1,7 @@
 /* Qasa · Mapa 2D fijo, visto desde arriba (norte arriba, sin giro).
-   Dibuja en un <canvas>: relieve sombreado de la malla de 3 km, la capa de temperatura de la hora elegida,
-   los sectores con su semáforo, la chacra y los avisos del campo. No pide datos: recibe todo en pintar(). */
+   Dibuja en un <canvas>: el mapa base topográfico (una imagen de referencia: no entra al modelo), encima las celdas
+   de 3 km del modelo con la temperatura de la hora elegida, sin difuminar, la línea de 0 °C, los sectores con su
+   semáforo, la chacra y los avisos del campo. No pide datos: recibe todo en pintar(). */
 'use strict';
 
 window.QASA_MAPA = (() => {
@@ -15,10 +16,15 @@ window.QASA_MAPA = (() => {
             [4600, 220, 216, 210], [5000, 236, 240, 246], [5600, 255, 255, 255]],
   };
   const SEMAFORO = { rojo: '#e5483d', ambar: '#f5a623', verde: '#2f9e62' };
+  /* Temperatura por celda, en clases: [hasta (°C), R, G, B, opacidad, rótulo]. Más frío = más intenso. Sobre 3 °C no se pinta. */
+  const CLASES = {
+    oscuro: [[-4, 240, 250, 255, 0.82, 'bajo −4 °C'], [-2, 150, 224, 255, 0.68, '−4 a −2'], [0, 80, 176, 255, 0.60, '−2 a 0'], [3, 88, 150, 255, 0.28, '0 a 3 °C']],
+    claro: [[-4, 96, 44, 176, 0.72, 'bajo −4 °C'], [-2, 36, 78, 204, 0.66, '−4 a −2'], [0, 44, 132, 240, 0.58, '−2 a 0'], [3, 104, 180, 244, 0.36, '0 a 3 °C']],
+  };
   const limita = (x, a, b) => Math.max(a, Math.min(b, x));
 
   const M = { lienzo: null, g: null, malla: null, R: 0, C: 0, w: 0, h: 0, dpr: 1, bases: {}, capa: null, capaDe: null,
-              estado: null, enc: null, alTocar: null, puntos: [] };
+              estado: null, enc: null, alTocar: null, puntos: [], fotos: {} };
 
   /* ------------------------------------------------------------------ muestreo de la malla (fila 0 = sur) */
   function bilineal(campo, r, c) {
@@ -71,25 +77,57 @@ window.QASA_MAPA = (() => {
     return (M.bases[tema] = cv);
   }
 
-  function capaTemperatura(campo, tema) {     // campo: temperatura en décimas de °C, una por celda
+  /* El mapa base topográfico es una imagen ya alineada con la malla. Mientras carga, o si falta, se usa el relieve de la malla. */
+  function foto(tema) {
+    const nombre = 'mapa_base_' + (tema === 'claro' ? 'claro' : 'oscuro') + '.webp';
+    if (!(M.malla.assets || []).includes(nombre)) return null;
+    let f = M.fotos[tema];
+    if (!f) { f = M.fotos[tema] = new Image(); f.onload = () => { f.lista = true; dibujar(); }; f.src = 'assets/' + nombre; }
+    return f.lista ? f : null;
+  }
+
+  /* Una celda de 3 km = un píxel de esta capa. Se amplía sin suavizar: cada celda se ve como un cuadro entero. */
+  function capaCeldas(campo, tema) {          // campo: temperatura en décimas de °C, una por celda
     if (M.capaDe === campo && M.capaTema === tema) return M.capa;
-    const W = M.C * PX, H = M.R * PX;
-    if (!M.capa) { M.capa = document.createElement('canvas'); M.capa.width = W; M.capa.height = H; }
-    const g = M.capa.getContext('2d'), img = g.createImageData(W, H), d = img.data, claro = tema === 'claro';
-    for (let y = 0, o = 0; y < H; y++) {
-      const r = filaDe(y);
-      for (let x = 0; x < W; x++, o += 4) {
-        const t = bilineal(campo, r, colDe(x)) / 10;
-        if (t > 3) continue;
-        /* bajo 0 °C: azul hielo, más blanco cuanto más frío · de 0 a 3 °C: celeste que se desvanece */
-        const b = limita(-t / 8, 0, 1), f = limita(1 - t / 3, 0, 1), h = limita(0.5 - t / 0.24, 0, 1);       // h: borde suave en 0 °C
-        const hr = (claro ? 30 : 120) + 110 * b, hg = (claro ? 120 : 214) + (claro ? 90 : 34) * b, hb = claro ? 225 : 255, ha = claro ? 0.66 : 0.74;
-        const fr = claro ? 70 : 96, fg = claro ? 150 : 168, fb = claro ? 235 : 255, fa = 0.1 + 0.34 * f;
-        d[o] = fr + (hr - fr) * h; d[o + 1] = fg + (hg - fg) * h; d[o + 2] = fb + (hb - fb) * h; d[o + 3] = 255 * (fa + (ha - fa) * h);
-      }
+    const R = M.R, C = M.C, cl = CLASES[tema] || CLASES.oscuro;
+    if (!M.capa) { M.capa = document.createElement('canvas'); M.capa.width = C; M.capa.height = R; }
+    const g = M.capa.getContext('2d'), img = g.createImageData(C, R), d = img.data;
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const v = campo[r * C + c], k = cl.find(x => v <= x[0] * 10); if (!k) continue;
+      const o = ((R - 1 - r) * C + c) * 4; d[o] = k[1]; d[o + 1] = k[2]; d[o + 2] = k[3]; d[o + 3] = Math.round(255 * k[4]);
     }
     g.putImageData(img, 0, 0); M.capaDe = campo; M.capaTema = tema;
     return M.capa;
+  }
+
+  /* El pronóstico global, como es: cada celda de 3 km toma el valor del punto del GFS más cercano (un solo dato cada 27 km). */
+  function bloquesGFS(campo) {
+    if (M.gfsDe === campo) return M.gfsCampo;
+    const la = M.malla.gfs_lats, lo = M.malla.gfs_lons, lats = M.malla.lats, lons = M.malla.lons, R = M.R, C = M.C;
+    if (!la || !lo) return campo;
+    const cerca = (v, lista) => lista.reduce((m, x) => (Math.abs(x - v) < Math.abs(m - v) ? x : m), lista[0]);
+    const indice = (v, eje) => limita(Math.round((v - eje[0]) / (eje[eje.length - 1] - eje[0]) * (eje.length - 1)), 0, eje.length - 1);
+    const fr = lats.map(v => indice(cerca(v, la), lats)), fc = lons.map(v => indice(cerca(v, lo), lons)), out = new Array(R * C);
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) out[r * C + c] = campo[fr[r] * C + fc[c]];
+    M.gfsDe = campo;
+    return (M.gfsCampo = out);
+  }
+
+  /* Línea de 0 °C: tramos entre centros de celda (marching squares), en coordenadas de malla [fila, columna]. */
+  function isoterma(campo) {
+    if (M.isoDe === campo) return M.iso;
+    const R = M.R, C = M.C, U = 0.5, tramos = [];      // el umbral va medio paso sobre 0.0 °C: así 0.0 queda del lado frío
+    const corte = (r1, c1, r2, c2) => { const a = campo[r1 * C + c1], b = campo[r2 * C + c2], f = (U - a) / (b - a); return [r1 + (r2 - r1) * f, c1 + (c2 - c1) * f]; };
+    for (let r = 0; r < R - 1; r++) for (let c = 0; c < C - 1; c++) {
+      const n = (campo[r * C + c] < U ? 1 : 0) | (campo[r * C + c + 1] < U ? 2 : 0) | (campo[(r + 1) * C + c + 1] < U ? 4 : 0) | (campo[(r + 1) * C + c] < U ? 8 : 0);
+      if (n === 0 || n === 15) continue;
+      const S = () => corte(r, c, r, c + 1), E = () => corte(r, c + 1, r + 1, c + 1), N = () => corte(r + 1, c, r + 1, c + 1), O = () => corte(r, c, r + 1, c);
+      const pares = { 1: [[O, S]], 2: [[S, E]], 3: [[O, E]], 4: [[E, N]], 5: [[O, S], [E, N]], 6: [[S, N]], 7: [[O, N]], 8: [[O, N]], 9: [[S, N]],
+                      10: [[S, E], [O, N]], 11: [[E, N]], 12: [[O, E]], 13: [[S, E]], 14: [[O, S]] }[n];
+      pares.forEach(([p, q]) => tramos.push([p(), q()]));
+    }
+    M.isoDe = campo;
+    return (M.iso = tramos);
   }
 
   /* ------------------------------------------------------------------ encuadre */
@@ -132,6 +170,57 @@ window.QASA_MAPA = (() => {
     return false;
   }
 
+  function nombrePueblo(g, x, y, txt, cajas, claro) {      // nombre de referencia: texto con halo, sin caja
+    g.font = '600 12px "Segoe UI", system-ui, Roboto, Arial, sans-serif';
+    const a = g.measureText(txt).width + 6, alto = 16;
+    const opciones = [[x + 9, y - alto / 2], [x - a - 9, y - alto / 2], [x - a / 2, y - alto - 8], [x - a / 2, y + 8]];
+    for (const [bx, by] of opciones) {
+      if (bx < 2 || by < 2 || bx + a > M.w - 2 || by + alto > M.h - 2) continue;
+      if (cajas.some(c => bx < c[0] + c[2] && bx + a > c[0] && by < c[1] + c[3] && by + alto > c[1])) continue;
+      cajas.push([bx, by, a, alto]);
+      g.textBaseline = 'middle'; g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 3.5;
+      g.strokeStyle = claro ? 'rgba(255,255,255,.94)' : 'rgba(9,13,32,.92)'; g.strokeText(txt, bx + 3, by + alto / 2 + 0.5);
+      g.fillStyle = claro ? '#1b2244' : '#eef1ff'; g.fillText(txt, bx + 3, by + alto / 2 + 0.5);
+      return true;
+    }
+    return false;
+  }
+
+  function lineaCero(g, campo, claro) {       // dibuja la línea y devuelve el punto medio de cada tramo, para rotularla después
+    const tramos = isoterma(campo), fino = M.enc.e < 9, medios = []; if (!tramos.length) return medios;
+    g.save(); g.beginPath(); g.rect(M.enc.x0, M.enc.y0, M.C * M.enc.e, M.R * M.enc.e); g.clip();
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash([]); g.beginPath();
+    tramos.forEach(([p, q]) => { const a = px(p[0], p[1]), b = px(q[0], q[1]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); medios.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); });
+    g.lineWidth = fino ? 3 : 4.6; g.strokeStyle = claro ? 'rgba(255,255,255,.9)' : 'rgba(9,13,32,.85)'; g.stroke();
+    g.lineWidth = fino ? 1.3 : 2.1; g.strokeStyle = claro ? '#131936' : '#ffffff'; g.stroke();
+    g.restore();
+    return medios;
+  }
+
+  /* Hasta dos rótulos "0 °C", en los tramos más alejados de los sectores y lejos uno del otro. */
+  function rotulosCero(g, medios, claro, cajas, ocupados) {
+    g.font = '700 11px "Segoe UI", system-ui, Roboto, Arial, sans-serif';
+    const a = g.measureText('0 °C').width + 10, alto = 17, puestos = [];
+    const libres = medios.filter(m => m[0] > a && m[0] < M.w - a && m[1] > 30 && m[1] < M.h - 40)
+      .map(m => [m, ocupados.reduce((d, o) => Math.min(d, Math.hypot(o[0] - m[0], o[1] - m[1])), 999)]).sort((u, v) => v[1] - u[1]);
+    for (const [m, d] of libres) {
+      if (puestos.length === 2 || d < 22) break;
+      if (puestos.some(o => Math.hypot(o[0] - m[0], o[1] - m[1]) < Math.min(M.w, M.h) * 0.45)) continue;
+      const bx = m[0] - a / 2, by = m[1] - alto / 2;
+      if (cajas.some(c => bx < c[0] + c[2] && bx + a > c[0] && by < c[1] + c[3] && by + alto > c[1])) continue;
+      cajas.push([bx, by, a, alto]); puestos.push(m);
+      g.fillStyle = claro ? '#131936' : '#ffffff'; g.beginPath(); g.roundRect(bx, by, a, alto, 8); g.fill();
+      g.fillStyle = claro ? '#ffffff' : '#0b1026'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('0 °C', m[0], m[1] + 0.5);
+    }
+  }
+
+  function rejilla(g, claro) {                // bordes de las celdas de 3 km, muy tenues: se ven solo al acercar
+    const { x0, y0, e } = M.enc; g.beginPath();
+    for (let c = 1; c < M.C; c++) { const x = Math.round(x0 + c * e) + 0.5; g.moveTo(x, y0); g.lineTo(x, y0 + M.R * e); }
+    for (let r = 1; r < M.R; r++) { const y = Math.round(y0 + r * e) + 0.5; g.moveTo(x0, y); g.lineTo(x0 + M.C * e, y); }
+    g.lineWidth = 1; g.strokeStyle = claro ? 'rgba(19,25,54,.10)' : 'rgba(255,255,255,.09)'; g.stroke();
+  }
+
   function insignia(g, x, y, tipo, n) {       // aviso del campo: "hecho" (visto) o "heló" (copo)
     g.beginPath(); g.arc(x, y, 8, 0, 6.2832); g.fillStyle = tipo === 'hecho' ? '#1f7a48' : '#1f5fbf'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
     g.beginPath(); g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
@@ -157,14 +246,20 @@ window.QASA_MAPA = (() => {
     const claro = s.tema === 'claro', { e, x0, y0 } = encuadrar(), ancho = M.C * e, alto = M.R * e;
     g.setTransform(M.dpr, 0, 0, M.dpr, 0, 0); g.clearRect(0, 0, M.w, M.h);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    g.drawImage(base(s.tema), x0, y0, ancho, alto);
-    if (s.campo) g.drawImage(capaTemperatura(s.campo, s.tema), x0, y0, ancho, alto);
+    g.drawImage(foto(s.tema) || base(s.tema), x0, y0, ancho, alto);
+    if (s.campo) {                            // las celdas del modelo, sin suavizar
+      g.imageSmoothingEnabled = false;
+      g.drawImage(capaCeldas(s.gfs ? bloquesGFS(s.campo) : s.campo, s.tema), x0, y0, ancho, alto);
+      g.imageSmoothingEnabled = true;
+      if (!s.gfs && e >= 12) rejilla(g, claro);
+    }
+    const medios = s.campo ? lineaCero(g, s.gfs ? bloquesGFS(s.campo) : s.campo, claro) : [];
     if (s.gfs) celdasGFS(g, claro);
     g.strokeStyle = claro ? '#aab1c8' : '#3a4680'; g.lineWidth = 1; g.strokeRect(x0 + 0.5, y0 + 0.5, ancho - 1, alto - 1);
 
     const cajas = []; M.puntos = [];
     const visibles = (s.sectores || []).map((p, k) => ({ ...p, k, xy: px(p.fila, p.columna) })).filter(p => p.xy[0] > -10 && p.xy[0] < M.w + 10 && p.xy[1] > -10 && p.xy[1] < M.h + 10);
-    visibles.forEach(p => { marca(g, p.xy[0], p.xy[1], p.color, p.sel); M.puntos.push([p.xy[0], p.xy[1], p.k]); });
+    visibles.forEach(p => { marca(g, p.xy[0], p.xy[1], p.color, p.sel); M.puntos.push([p.xy[0], p.xy[1], p.k]); cajas.push([p.xy[0] - 7, p.xy[1] - 7, 14, 14]); });       // ningún nombre tapa una marca
     (s.marcas || []).forEach(m => {
       const [x, y] = px(m.fila, m.columna);
       if (m.hechos) insignia(g, x + 11, y - 11, 'hecho', m.hechos);
@@ -179,6 +274,8 @@ window.QASA_MAPA = (() => {
     }
     visibles.filter(p => p.rotulo).sort((a, b) => (b.sel ? 1 : 0) - (a.sel ? 1 : 0) || (b.peso || 0) - (a.peso || 0))
       .forEach(p => rotulo(g, p.xy[0], p.xy[1], p.nombre, cajas, !!p.sel, claro));
+    rotulosCero(g, medios, claro, cajas, visibles.map(p => p.xy));
+    visibles.filter(p => p.pueblo && !p.rotulo).forEach(p => nombrePueblo(g, p.xy[0], p.xy[1], p.nombre, cajas, claro));
 
     /* Escala y norte */
     const km = e * 10 > 150 ? 15 : 30, largo = km / KM * e, bx = Math.max(x0, 0) + 12, by = Math.min(y0 + alto, M.h) - 14;
@@ -220,9 +317,12 @@ window.QASA_MAPA = (() => {
     ajustar();
   }
 
-  /* estado: { tema, campo, gfs, zoom: 'todo' | 'zona', centro: {fila, columna}, sectores: [{fila, columna, nombre, color, sel, rotulo, peso}],
+  /* estado: { tema, campo, gfs, zoom: 'todo' | 'zona', centro: {fila, columna}, sectores: [{fila, columna, nombre, color, sel, rotulo, pueblo, peso}],
                pin: {fila, columna, nombre, color}, marcas: [{fila, columna, hechos, helo}] } */
   function pintar(estado) { M.estado = estado; ajustar(); dibujar(); }
 
-  return { iniciar, pintar, ajustar };
+  /* Colores de la leyenda, los mismos de las celdas: [[rótulo, color CSS], ...] del más frío al menos frío. */
+  const leyenda = tema => (CLASES[tema] || CLASES.oscuro).map(k => [k[5], `rgba(${k[1]},${k[2]},${k[3]},${k[4]})`]);
+
+  return { iniciar, pintar, ajustar, leyenda };
 })();
