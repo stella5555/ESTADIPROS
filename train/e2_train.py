@@ -330,9 +330,43 @@ def kaggle_plan_v9():
     print('LISTO', flush=True)
 
 
+def kaggle_plan_v10():
+    """Plan v10 en Kaggle: las variantes de v9 pero sobre el objetivo 'res' (corregir el GFS interpolado), que en v7 ganó
+    con claridad (validación normal 0.373 contra 0.354 y a 1 mes 0.286 contra 0.193 en E7). Cada variante se mide dos veces:
+    validación normal con 2 semillas (s0, s1) y validación a 1 mes de distancia con 1 semilla (g0), que simula julio.
+    Las corridas se cortan en la época 22 de 30 (normal) y 16 de 30 (a 1 mes): en v7 el mejor punto fue 15 y 8 a 10."""
+    import subprocess, sys, json
+    run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
+    base = ('--epochs', '30', '--arch', 'res', '--offs=-3,-2,-1,0,1,2,3', '--wd', '0.05', '--drop', '0.1', '--target', 'res')
+    var = {'base': (), 'hora': ('--hemb', '--ph', '4'), 'mixup': ('--mixup', '0.4'), 'topo': ('--topo',), 'rec': ('--rec', '60'),
+           'k3': ('--k3', '2'), 'pseudo': ('--pw', '0.5'), 'todo': ('--hemb', '--ph', '4', '--topo', '--mixup', '0.4'),
+           'corto': ('--epochs', '16')}
+    for k, c in var.items():
+        for sd in (0, 1):
+            run(*base, *c, *(() if k == 'corto' else ('--stop', '22')), *(('--pseudo', 'v10base_s0,v10base_s1') if k == 'pseudo' else ()),
+                '--seed', str(sd), '--name', f'v10{k}_s{sd}')
+        run(*base, *c, *(() if k == 'corto' else ('--stop', '16')), *(('--pseudo', 'v10base_g0') if k == 'pseudo' else ()),
+            '--trn_end', '2024051600', '--name', f'v10{k}_g0')
+    tr = np.load(os.path.join(DATA, 'train.npz')); Y, t = tr['Y'], tr['times'].astype(str); h = hour(t); val = t >= '2024061600'
+    clim = np.stack([Y[~val][h[~val] == k].mean(0) for k in range(24)]); Yv, hv = Y[val], h[val]
+    def sc(P, m): r = np.sqrt(((P[m] - Yv[m]) ** 2).mean((0, 1, 2))) / np.sqrt(((clim[hv][m] - Yv[m]) ** 2).mean((0, 1, 2))); return [round(float(1 - r.mean()), 4)] + [round(float(q), 4) for q in r]
+    k3 = (hv % 3 == 0) & (hv != 0); res = {}
+    for k in var:
+        try:
+            P = [np.load(os.path.join(SUBS, f'v10{k}_{n}_val.npy')) for n in ('s0', 's1', 'g0')]
+            res[k] = {'s0': sc(P[0], k3), 's1': sc(P[1], k3), 'media_2': sc((P[0] + P[1]) / 2, k3), 'a_1_mes': sc(P[2], k3),
+                      'media_2_todas_las_horas': sc((P[0] + P[1]) / 2, hv != 0), 'a_1_mes_todas_las_horas': sc(P[2], hv != 0),
+                      'epocas': [json.load(open(os.path.join(SUBS, f'v10{k}_{n}_best.json')))['epoch'] for n in ('s0', 's1', 'g0')]}
+            print('RESUMEN v10', k, res[k], flush=True)
+        except Exception as e: print('RESUMEN v10', k, 'falló:', e, flush=True)
+    json.dump(res, open(os.path.join(SUBS, 'resumen_v10.json'), 'w'), indent=1)
+    for f in glob.glob(os.path.join(SUBS, 'v10*.csv')) + glob.glob(os.path.join(SUBS, 'v10*_test.npy')) + glob.glob(os.path.join(SUBS, 'v10*.pt')): os.remove(f)   # solo se comparan las validaciones
+    print('LISTO', flush=True)
+
+
 PLAN = 'v7'   # plan que corre en Kaggle cuando el script se lanza sin argumentos
 
 if __name__ == '__main__':
     import sys
-    if _kag and len(sys.argv) == 1: kaggle_plan_v9() if PLAN == 'v9' else kaggle_plan()
+    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10}.get(PLAN, kaggle_plan)()
     else: main()
