@@ -97,6 +97,7 @@ window.QASA_INFORME = (() => {
       p.texto(MX + 22 + ancho(s.nombre, 11, true) + 6, y + 2, `${s.provincia} · ${s.altura} m`, { t: 8.5, c: TENUE }); y += 15;
       y = p.parrafo(MX + 22, y, s.frio, wi - 22, { t: 9 });
       y = p.parrafo(MX + 22, y, s.cuando, wi - 22, { t: 9 });
+      if (s.expo) y = p.parrafo(MX + 22, y, s.expo, wi - 22, { t: 9 });
       y = p.parrafo(MX + 22, y, `Enviar: ${s.envio}.`, wi - 22, { t: 9, negrita: true }) + 7;
     });
     y += 6; p.texto(MX, y, 'Qué hacer ahora', { t: 12, negrita: true }); y += 16;
@@ -110,14 +111,18 @@ window.QASA_INFORME = (() => {
     y += 6; p.texto(MX, y, 'Avisos del campo', { t: 12, negrita: true }); y += 15;
     y = p.parrafo(MX, y, d.avisos.resumen, wi, { t: 9 });
     d.avisos.lineas.forEach(l => { y = p.parrafo(MX + 8, y, '• ' + l, wi - 8, { t: 8.5, c: TENUE }); });
-    if (y < p.H - 70) p.parrafo(MX, y + 2, 'Son reportes voluntarios de los agricultores, sin verificar. Sirven para ordenar la ayuda y ajustar el margen de la alerta; el modelo no se reentrena con ellos.', wi, { t: 7.5, c: TENUE });
+    if (y < p.H - 70) p.parrafo(MX, y + 2, 'Los avisos sirven para ordenar la ayuda y ajustar el margen de la alerta; el modelo no se reentrena con ellos.', wi, { t: 7.5, c: TENUE });
     p.texto(MX, p.H - 42, 'La tabla completa, la fuente y las limitaciones están en las páginas siguientes.', { t: 7.5, c: TENUE });
   }
 
-  const COLS = [['N.º', 20, 'c'], ['Sector', 84, 'i'], ['Provincia', 64, 'i'], ['Altura (m)', 40, 'd'], ['Riesgo', 30, 'd'], ['Fuerte', 30, 'd'], ['Mín. aire', 38, 'd'], ['Sens. crías', 42, 'd'],
-                ['Empieza', 40, 'd'], ['Horas', 26, 'd'], ['Avisos', 30, 'd'], ['Daños', 30, 'd'], ['Kit', 41, 'i']];
+  const COLS_BASE = [['N.º', 20, 'c'], ['Sector', 84, 'i'], ['Provincia', 64, 'i'], ['Altura (m)', 40, 'd'], ['Riesgo', 30, 'd'], ['Fuerte', 30, 'd'], ['Mín. aire', 38, 'd'], ['Sens. crías', 42, 'd'],
+                     ['Empieza', 40, 'd'], ['Horas', 26, 'd'], ['Avisos', 30, 'd'], ['Daños', 30, 'd'], ['Kit', 41, 'i']];
+  /* Con la exposición del INEI la tabla cambia Provincia y Altura por Distrito, Habitantes y Alpacas. */
+  const COLS_EXPO = [['N.º', 18, 'c'], ['Sector', 78, 'i'], ['Distrito', 66, 'i'], ['Hab.', 33, 'd'], ['Alpacas', 34, 'd'], ['Riesgo', 28, 'd'], ['Fuerte', 28, 'd'], ['Mín. aire', 38, 'd'], ['Sens. crías', 44, 'd'],
+                     ['Empieza', 37, 'd'], ['Horas', 24, 'd'], ['Avisos', 28, 'd'], ['Daños', 28, 'd'], ['Kit', 31, 'i']];
+  const COLS_DIST = [['Distrito', 92, 'i'], ['Provincia', 72, 'i'], ['Prioridad', 56, 'i'], ['Sectores en riesgo esta noche', 211, 'i'], ['Habitantes', 46, 'd'], ['Alpacas', 38, 'd']];
   function tabla(d, nuevaPagina) {
-    const alto = 12.4; let p = nuevaPagina(), y = 70;
+    const alto = 12.4, COLS = d.conExpo ? COLS_EXPO : COLS_BASE; let p = nuevaPagina(), y = 70;
     const encabezado = () => {
       p.texto(MX, y, 'Todos los sectores, por prioridad', { t: 12, negrita: true });
       p.texto(p.W - MX, y, `${d.noche} · ${d.ambito}`, { t: 8, c: TENUE, alinea: 'd' }); y += 12;
@@ -133,7 +138,8 @@ window.QASA_INFORME = (() => {
         grupo = f.grupo; y += 5; p.rect(MX, y, 4, alto, COLOR[grupo]);
         p.texto(MX + 9, y + 9.5, d.titulos[grupo], { t: 8.5, negrita: true }); y += alto + 1;
       }
-      const celdas = [f.n, f.nombre, f.provincia, f.altura, f.p, f.pf, f.tmin, f.st, f.ini, f.hr, f.avisos, f.dano, f.kit];
+      const celdas = d.conExpo ? [f.n, f.nombre, f.distrito, f.pob, f.alp, f.p, f.pf, f.tmin, f.st, f.ini, f.hr, f.avisos, f.dano, f.kit]
+                               : [f.n, f.nombre, f.provincia, f.altura, f.p, f.pf, f.tmin, f.st, f.ini, f.hr, f.avisos, f.dano, f.kit];
       let x = MX;
       COLS.forEach(([, w, al], i) => {
         const negrita = i === 1, txt = corta(celdas[i], w - 6, 7.5, negrita);
@@ -142,7 +148,26 @@ window.QASA_INFORME = (() => {
       p.linea(MX, y + alto, p.W - MX, y + alto, [0.90, 0.91, 0.94], 0.4); y += alto;
     });
     /* Después de la tabla: cómo leerla, la fuente y las limitaciones. Si no entra en la hoja, pasa a otra. */
-    const espacio = alto => { if (y + alto > p.H - 46) { p = nuevaPagina(); y = 76; } };
+    const espacio = alto => { if (y + alto > p.H - 46) { p = nuevaPagina(); y = 76; return true; } return false; };
+    /* Exposición por distrito (INEI): la misma noche vista por distrito, con la gente y las alpacas que hay en cada uno. */
+    if (d.distritos && d.distritos.length) {
+      const altoD = 11.6, cab = () => {
+        p.rect(MX, y, p.W - 2 * MX, altoD + 2, [0.91, 0.93, 0.97]);
+        let x = MX; COLS_DIST.forEach(([t, w, al]) => { p.texto(al === 'i' ? x + 3 : x + w - 3, y + 9.6, t, { t: 7, negrita: true, c: TENUE, alinea: al }); x += w; });
+        y += altoD + 2;
+      };
+      y += 20; espacio(90);
+      p.texto(MX, y, 'Qué hay expuesto en cada distrito', { t: 12, negrita: true });
+      p.texto(p.W - MX, y, 'INEI: población censada 2017 y alpacas del censo agropecuario 2012', { t: 8, c: TENUE, alinea: 'd' }); y += 10;
+      cab();
+      d.distritos.forEach(f => {
+        if (espacio(altoD)) cab();
+        const celdas = [f.nombre, f.provincia, f.prioridad, f.sectores, f.pob, f.alp]; let x = MX;
+        p.rect(MX, y + 1.5, 3, altoD - 3, COLOR[f.grupo]);
+        COLS_DIST.forEach(([, w, al], i) => { p.texto(al === 'i' ? x + (i ? 3 : 7) : x + w - 3, y + 8.7, corta(celdas[i], w - (i ? 6 : 10), 7.5, !i), { t: 7.5, negrita: !i, c: i ? [0.20, 0.23, 0.34] : TINTA, alinea: al }); x += w; });
+        p.linea(MX, y + altoD, p.W - MX, y + altoD, [0.90, 0.91, 0.94], 0.4); y += altoD;
+      });
+    }
     y += 14; espacio(60);
     p.texto(MX, y, 'Cómo leer la tabla', { t: 10, negrita: true }); y += 13;
     d.pieTabla.forEach(t => { espacio(28); y = p.parrafo(MX, y, t, p.W - 2 * MX, { t: 8, c: TENUE }) + 2; });

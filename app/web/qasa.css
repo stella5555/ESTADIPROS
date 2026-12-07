@@ -505,6 +505,10 @@ details.bloque[open] > summary .ico.chico { transform: rotate(180deg); }
 .c-min b, .c-sens b, .c-horas b { white-space: nowrap; }
 td.c-noche { white-space: nowrap; }
 .c-enviar { min-width: 120px; }
+.c-expo b { white-space: nowrap; }
+.c-expo .pre { display: none; }
+.hacer-t .expuestos { margin-top: 4px; font-size: .78rem; opacity: .9; }
+.expo-nota { margin-top: 10px; }
 .c-n { width: 1%; }
 .puesto { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; background: var(--sup-2); font-weight: 800; }
 .puesto.top { background: var(--tinta); color: var(--sup); }
@@ -564,6 +568,12 @@ td.c-noche { white-space: nowrap; }
   .c-enviar { grid-area: enviar; min-width: 0; }
   .c-campo { grid-area: campo; text-align: right; font-size: 0; }
   .c-campo .marca { font-size: .78rem; margin: 0 0 0 4px; }
+  .tabla.con-expo tbody tr:not(.grupo-fila) { grid-template-areas: "n anexo anexo riesgo" "noche noche noche noche" "min min sens campo" "expo expo expo expo" "enviar enviar enviar enviar"; }
+  .c-expo { grid-area: expo; font-size: .8rem; color: var(--tenue); }
+  .c-expo b { font-weight: 600; }
+  .tabla td.c-expo small { display: inline; font-size: inherit; }
+  .tabla td.c-expo small::before { content: ' · '; }
+  .c-expo .pre { display: inline; }
   .c-horas, .c-tipo, .c-manana { display: none; }
   .muni-barra label { flex: 1 1 140px; }
   .muni-barra select { max-width: none; width: 100%; }
@@ -578,7 +588,8 @@ td.c-noche { white-space: nowrap; }
 }
 @media (min-width: 1180px) and (max-width: 1279.98px) { .c-manana, .c-tipo, .c-horas { display: none; } }
 @media (min-width: 1280px) and (max-width: 1365.98px) { .c-manana, .c-tipo { display: none; } }
-@media (min-width: 1366px) and (max-width: 1499.98px) { .c-manana { display: none; } }
+@media (min-width: 1366px) and (max-width: 1499.98px) { .c-manana { display: none; } .tabla.con-expo .c-tipo { display: none; } }
+@media (min-width: 1500px) and (max-width: 1699.98px) { .tabla.con-expo .c-manana { display: none; } }
 @media (min-width: 1500px) {
   .tabla { font-size: .83rem; }
   .tabla th, .tabla td { padding-left: 8px; padding-right: 8px; }

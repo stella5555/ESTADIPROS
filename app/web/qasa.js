@@ -446,8 +446,29 @@ function muniEvaluaciones(n) {
 const GRUPOS = { 1: ['Prioridad 1', 'Enviar ayuda hoy'], 2: ['Prioridad 2', 'Avisar y dejar lista la ayuda'], 3: ['Prioridad 3', 'Vigilar'], 0: ['Sin riesgo', 'Sin acción esta noche'] };
 const ORDEN_GRUPO = [1, 2, 3, 0];
 const grupoDe = e => (e.c === 'verde' ? 0 : e.c === 'ambar' ? 3 : e.pf >= 50 ? 1 : 2);
+/* Exposición (INEI): habitantes (Censo 2017) y alpacas (CENAGRO 2012) del distrito de cada sector; la fuente está en app/datos/.
+   Si el servidor no la trae completa no se inventa nada: la columna no sale y el orden queda solo por la amenaza.
+   peso = promedio de la parte de la población y la parte de las alpacas de la zona que están en ese distrito (0 a 1). */
+function exposicion() {
+  if (S.expo !== undefined) return S.expo;
+  const ss = S.malla.sectores;
+  if (!ss.length || ss.some(s => !s.distrito || !Number.isFinite(s.pob) || !Number.isFinite(s.alp))) return (S.expo = null);
+  const dist = [...new Map(ss.map(s => [s.ubigeo, s])).values()], pob = dist.reduce((x, s) => x + s.pob, 0), alp = dist.reduce((x, s) => x + s.alp, 0);
+  return (S.expo = { pob, alp, distritos: dist.length, peso: ss.map(s => ((pob ? s.pob / pob : 0) + (alp ? s.alp / alp : 0)) / 2) });
+}
+/* Riesgo = amenaza × exposición. Amenaza: promedio de la probabilidad de daño y la de daño fuerte que da el modelo (0 a 1). */
+const riesgoExp = (e, k) => { const X = exposicion(); return X ? (e.p + e.pf) / 200 * X.peso[k] : 0; };
+const alpacasTxt = k => `${miles(k)} ${k === 1 ? 'alpaca' : 'alpacas'}`;
+/* Los distritos de una lista de sectores, sin repetir (varios sectores comparten distrito y su cifra no se suma dos veces). */
+const distritosDe = (ss, l) => [...new Map(l.map(i => [ss[i].ubigeo, ss[i]])).values()];
+function expuestosTxt(ss, l) {
+  if (!exposicion() || !l.length) return '';
+  const d = distritosDe(ss, l);
+  if (d.length <= 2) return (d.length === 1 ? 'Distrito expuesto: ' : 'Distritos expuestos: ') + d.map(s => `${s.distrito} (${miles(s.pob)} hab., ${alpacasTxt(s.alp)})`).join(' y ');
+  return `En sus ${d.length} distritos: ${miles(d.reduce((x, s) => x + s.pob, 0))} hab. y ${alpacasTxt(d.reduce((x, s) => x + s.alp, 0))}`;
+}
 const ordenRiesgo = evs => evs.map((_, k) => k).sort((a, b) => (ORDEN_GRUPO.indexOf(grupoDe(evs[a])) - ORDEN_GRUPO.indexOf(grupoDe(evs[b])))
-  || (evs[b].pf - evs[a].pf) || (evs[b].p - evs[a].p) || (evs[a].v - evs[b].v));
+  || (riesgoExp(evs[b], b) - riesgoExp(evs[a], a)) || (evs[b].pf - evs[a].pf) || (evs[b].p - evs[a].p) || (evs[a].v - evs[b].v));
 const sectoresTxt = k => `${k} ${k === 1 ? 'sector' : 'sectores'}`;
 
 /* Avisos del campo agregados por sector: todo lo que llegó, prácticas hechas, reportes de helada y de daño, y la hora del último. */
@@ -483,9 +504,9 @@ function accionesMuni(n, m) {
   const limite = l => l.map(i => m.evs[i]).sort((a, b) => a.lim_iso.localeCompare(b.lim_iso))[0].lim;
   const carga = l => { const cr = l.some(i => m.evs[i].esCrias || m.evs[i].ambos), cu = l.some(i => !m.evs[i].esCrias || m.evs[i].ambos); return cr && cu ? 'frazadas, heno y kit veterinario para las crías, y plástico para los cultivos' : cr ? 'frazadas, heno y kit veterinario' : 'plástico y frazadas'; };
   const p1 = m.de(1), p2 = m.de(2), p3 = m.de(3), out = [];
-  if (p1.length) out.push({ grupo: 1, n: p1.length, titulo: `Enviar ayuda hoy, antes de las ${limite(p1)}`, texto: `Despacha ${carga(p1)}. Llama a la autoridad de cada sector para confirmar que llegó.`, sectores: nombres(p1) });
-  if (p2.length) out.push({ grupo: 2, n: p2.length, titulo: 'Avisar y dejar lista la ayuda', texto: 'Manda el SMS de alerta (está en el detalle de cada sector) y deja la carga lista por si llegan avisos de daño.', sectores: nombres(p2) });
-  if (p3.length) out.push({ grupo: 3, n: p3.length, titulo: 'Vigilar', texto: 'Puede helar sobre la hoja. Vuelve a mirar a las 6 p. m. y avisa por radio o SMS si sube el riesgo.', sectores: nombres(p3) });
+  if (p1.length) out.push({ grupo: 1, n: p1.length, titulo: `Enviar ayuda hoy, antes de las ${limite(p1)}`, texto: `Despacha ${carga(p1)}. Llama a la autoridad de cada sector para confirmar que llegó.`, sectores: nombres(p1), expuestos: expuestosTxt(m.ss, p1) });
+  if (p2.length) out.push({ grupo: 2, n: p2.length, titulo: 'Avisar y dejar lista la ayuda', texto: 'Manda el SMS de alerta (está en el detalle de cada sector) y deja la carga lista por si llegan avisos de daño.', sectores: nombres(p2), expuestos: expuestosTxt(m.ss, p2) });
+  if (p3.length) out.push({ grupo: 3, n: p3.length, titulo: 'Vigilar', texto: 'Puede helar sobre la hoja. Vuelve a mirar a las 6 p. m. y avisa por radio o SMS si sube el riesgo.', sectores: nombres(p3), expuestos: expuestosTxt(m.ss, p3) });
   if (!out.length) out.push({ grupo: 0, n: m.de(0).length, titulo: 'Esta noche no hace falta despachar ayuda', texto: 'Ningún sector tiene riesgo de helada. Vuelve a revisar mañana a las 6 p. m.', sectores: '' });
   return out;
 }
@@ -493,7 +514,7 @@ function textoBrigadas(n, m) {
   const marca = { 1: '🔴', 2: '🟠', 3: '🟡', 0: '🟢' };
   let txt = `QASA · Defensa Civil${S.provincia ? ' · ' + S.provincia : ''} · ${n.nombre}\n`;
   accionesMuni(n, m).forEach(a => { txt += `${marca[a.grupo]} ${a.grupo ? GRUPOS[a.grupo][0] + ' · ' : ''}${a.titulo}${a.sectores ? ': ' + a.sectores : ''}\n`; });
-  m.prioridad.filter(k => m.grupo[k] !== 0).slice(0, 3).forEach((k, i) => { const e = m.evs[k], s = m.ss[k]; txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): mínima del aire ${num(e.tmin)} °C, sensación para las crías ${num(e.st)} °C, desde las ${e.ini} · enviar ${e.envio}\n`; });
+  m.prioridad.filter(k => m.grupo[k] !== 0).slice(0, 3).forEach((k, i) => { const e = m.evs[k], s = m.ss[k]; txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): mínima del aire ${num(e.tmin)} °C, sensación para las crías ${num(e.st)} °C, desde las ${e.ini} · enviar ${e.envio}${exposicion() ? ` · distrito ${s.distrito}: ${miles(s.pob)} hab., ${alpacasTxt(s.alp)} (INEI)` : ''}\n`; });
   return txt.trim();
 }
 /* Cómo se explica cada prioridad con los umbrales del peor caso (salen de los perfiles, no se escriben a mano). */
@@ -504,7 +525,7 @@ function reglaPrioridad() {
 }
 
 function pintarMuni() {
-  const n = nocheActual(), m = filasMuni(n), { ss, evs } = m, campo = cuentasCampo(), k = horaK();
+  const n = nocheActual(), m = filasMuni(n), { ss, evs } = m, campo = cuentasCampo(), k = horaK(), X = exposicion();
   const provs = [...new Set(ss.map(s => s.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
   if (S.provincia && !provs.includes(S.provincia)) S.provincia = '';
   const enRiesgo = m.prioridad.filter(i => evs[i].c !== 'verde'), primero = enRiesgo.slice().sort((a, b) => n.horas.indexOf(evs[a].ini) - n.horas.indexOf(evs[b].ini))[0];
@@ -519,6 +540,7 @@ function pintarMuni() {
       <td class="c-n"><span class="puesto ${g === 1 ? 'top' : ''}">${puesto}</span></td>
       <td class="c-anexo"><b>${esc(s.nombre)}</b><small>${esc(s.provincia)} · ${miles(s.altura)} m</small></td>
       <td class="c-riesgo"><span class="chip ${e.c} g${g}">${ico(ICO_COLOR[e.c])}${GRUPOS[g][0]}</span><small>${riesgo ? `daño fuerte: ${e.pf} % · ${e.motivo}` : `riesgo de daño: ${e.p} %`}</small></td>
+      ${X ? `<td class="c-expo"><b>${miles(s.pob)} hab.</b><small><span class="pre">distrito </span>${esc(s.distrito)} · ${alpacasTxt(s.alp)}</small></td>` : ''}
       <td class="c-noche">${A.tira(e.cs, k)}<small>${riesgo ? `desde las ${esc(e.ini)}` : 'sin horas de riesgo'}</small></td>
       <td class="c-horas"><b>${e.hr} h</b><small>${e.h0} h bajo 0 °C</small></td>
       <td class="c-min"><b>${num(aire[i].tmin)} °C</b><small>aire · ${esc(aire[i].hmin)}</small></td>
@@ -532,11 +554,11 @@ function pintarMuni() {
   const cuerpo = !m.agrupada ? m.lista.map(fila).join('') : ORDEN_GRUPO.map(g => {
     const l = m.de(g); if (!l.length) return '';
     const cerrado = g === 0 && !S.verVerdes && l.length < m.prioridad.length;
-    return `<tr class="grupo-fila g${g}"><td colspan="11"><div><b>${GRUPOS[g][0]}</b><span>${GRUPOS[g][1]} · ${sectoresTxt(l.length)}</span>${g === 0 && l.length < m.prioridad.length ? `<button type="button" class="boton chico" data-a="verdes" aria-expanded="${!cerrado}">${cerrado ? 'Ver la lista' : 'Ocultar'}</button>` : ''}</div></td></tr>${cerrado ? '' : l.map(fila).join('')}`;
+    return `<tr class="grupo-fila g${g}"><td colspan="${X ? 12 : 11}"><div><b>${GRUPOS[g][0]}</b><span>${GRUPOS[g][1]} · ${sectoresTxt(l.length)}</span>${g === 0 && l.length < m.prioridad.length ? `<button type="button" class="boton chico" data-a="verdes" aria-expanded="${!cerrado}">${cerrado ? 'Ver la lista' : 'Ocultar'}</button>` : ''}</div></td></tr>${cerrado ? '' : l.map(fila).join('')}`;
   }).join('');
   const tarjetas = acciones.map(a => `<article class="hacer-t g${a.grupo}">
       <header><b>${a.n}</b><span>${GRUPOS[a.grupo][0]}<small>${sectoresTxt(a.n)}</small></span></header>
-      <h3>${esc(a.titulo)}</h3><p>${esc(a.texto)}</p>${a.sectores ? `<p class="quienes">${esc(a.sectores)}</p>` : ''}
+      <h3>${esc(a.titulo)}</h3><p>${esc(a.texto)}</p>${a.sectores ? `<p class="quienes">${esc(a.sectores)}</p>` : ''}${a.expuestos ? `<p class="expuestos">${esc(a.expuestos)} · INEI</p>` : ''}
     </article>`).join('');
   const sinRiesgo = m.de(0).length;
   $('#panel').innerHTML = `<section class="pantalla muni">
@@ -559,16 +581,16 @@ function pintarMuni() {
       ${S.datos.noches.length > 1 ? `<label>Noche<select id="selNoche">${S.datos.noches.map((x, i) => `<option value="${i}" ${i === S.noche ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>` : ''}
       <label>Vigilar<select id="criterio"><option value="peor">Peor caso (papa en flor o crías)</option>${combos.map(([v, t]) => `<option value="${v}" ${S.criterio === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     </div>
-    <div class="tabla-caja"><table class="tabla">
+    <div class="tabla-caja"><table class="tabla${X ? ' con-expo' : ''}">
       <thead><tr>
         <th class="c-n" aria-sort="${S.orden === 'riesgo' ? 'ascending' : 'none'}"><button type="button" data-orden="riesgo" class="${S.orden === 'riesgo' ? 'on' : ''}" title="Ordenar por prioridad">N.º</button></th>
-        ${th('nombre', 'Sector', 'c-anexo')}<th class="c-riesgo">Prioridad</th>${th('empieza', 'La noche, de 6 p. m. a 7 a. m.', 'c-noche')}
+        ${th('nombre', 'Sector', 'c-anexo')}<th class="c-riesgo">Prioridad</th>${X ? '<th class="c-expo">Expuestos en el distrito</th>' : ''}${th('empieza', 'La noche, de 6 p. m. a 7 a. m.', 'c-noche')}
         ${th('horas', 'Horas de riesgo', 'c-horas')}${th('minima', 'Mínima del aire', 'c-min')}${th('sensacion', 'Sensación (crías)', 'c-sens')}
         <th class="c-tipo">Tipo de helada</th><th class="c-manana">Noche siguiente</th><th class="c-campo">Avisos del campo</th><th class="c-enviar">Qué hacer</th>
       </tr></thead>
       <tbody>${cuerpo}</tbody>
     </table></div>
-    <p class="nota pie-tabla">${esc(reglaPrioridad())} La prioridad es del peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con el viento). Toca una fila para ver el detalle y su SMS.</p>
+    <p class="nota pie-tabla">${esc(reglaPrioridad())} La prioridad es del peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con el viento).${X ? ' Dentro de cada prioridad el orden es riesgo = amenaza × exposición: van primero los distritos con más gente y más alpacas (INEI: población censada 2017 y alpacas del censo agropecuario 2012, cifras del distrito completo).' : ''} Toca una fila para ver el detalle y su SMS.</p>
   </section>`;
 }
 
@@ -589,11 +611,11 @@ function pintarCampo() {
 function descargarCSV() {
   const n = nocheActual(), m = filasMuni(n), campo = cuentasCampo();
   const cab = ['puesto', 'sector', 'provincia', 'altura_m', 'prioridad', 'semaforo', 'riesgo_dano_pct', 'riesgo_dano_fuerte_pct', 'motivo', 'empieza', 'horas_riesgo', 'horas_bajo_0', 'minima_aire_c', 'sensacion_c', 'viento_kmh', 'humedad_pct', 'tipo_helada', 'noche_siguiente_c',
-               'avisos_campo', 'practicas_hechas', 'reportes_helo', 'reportes_dano', 'enviar'];
+               'avisos_campo', 'practicas_hechas', 'reportes_helo', 'reportes_dano', 'enviar'].concat(exposicion() ? ['distrito', 'poblacion_distrito_censo2017', 'alpacas_distrito_cenagro2012', 'exposicion_pct', 'riesgo_amenaza_x_exposicion'] : []);
   const filas = m.prioridad.map(i => {
     const e = m.evs[i], s = m.ss[i], c = campo[s.nombre] || { avisos: 0, hechos: 0, helo: 0, dano: 0 }, sig = nocheSiguiente(e, n), riesgo = e.c !== 'verde';
     return [m.puesto.get(i), s.nombre, s.provincia, s.altura, GRUPOS[m.grupo[i]][0], e.c, e.p, e.pf, e.motivo, riesgo ? e.ini : '', e.hr, e.h0, e.tmin, e.st, e.viento, e.rhf, riesgo ? e.tipo : '', sig ? sig.v : '',
-            c.avisos, c.hechos, c.helo, c.dano, riesgo ? e.envio : ''];
+            c.avisos, c.hechos, c.helo, c.dano, riesgo ? e.envio : ''].concat(exposicion() ? [s.distrito, s.pob, s.alp, (100 * exposicion().peso[i]).toFixed(2), (100 * riesgoExp(e, i)).toFixed(2)] : []);
   });
   const texto = [cab, ...filas].map(f => f.map(v => `"${plano(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + texto], { type: 'text/csv;charset=utf-8' }));
@@ -603,7 +625,7 @@ function descargarCSV() {
 
 /* ------------------------------------------------------------------ informe PDF del municipio */
 function datosInforme(n, m) {
-  const campo = cuentasCampo(), t = totalCampo(m, campo), k = horaK();
+  const campo = cuentasCampo(), t = totalCampo(m, campo), k = horaK(), X = exposicion();
   const aire = n.ev['papa|floracion'] || Object.values(n.ev)[0], crias = n.ev['crias|recien_nacidas'] || aire;
   const beige = [236, 232, 214];
   const leyenda = MAPA.leyenda('claro').map(([txt, css]) => { const v = css.match(/[\d.]+/g).map(Number); return [txt, [0, 1, 2].map(j => (v[j] * v[3] + beige[j] * (1 - v[3])) / 255)]; });
@@ -616,21 +638,29 @@ function datosInforme(n, m) {
     prioritarios: m.prioridad.filter(i => m.grupo[i] !== 0).slice(0, 3).map(i => { const e = m.evs[i], s = m.ss[i]; return {
       nombre: s.nombre, provincia: s.provincia, altura: miles(s.altura), grupo: m.grupo[i],
       frio: `Mínima del aire ${num(aire[i].tmin)} °C (${plano(aire[i].hmin)}) · sensación para las crías ${num(crias[i].st)} °C`,
-      cuando: `Desde las ${plano(e.ini)}, ${e.hr} ${e.hr === 1 ? 'hora' : 'horas'} de riesgo · daño fuerte: ${e.pf} %`, envio: e.envio }; }),
-    acciones: accionesMuni(n, m).map(a => ({ grupo: a.grupo, titulo: (a.grupo ? GRUPOS[a.grupo][0] + ' · ' : '') + plano(a.titulo), texto: plano(a.texto), sectores: a.sectores ? `${sectoresTxt(a.n)}: ${a.sectores}` : '' }))
+      cuando: `Desde las ${plano(e.ini)}, ${e.hr} ${e.hr === 1 ? 'hora' : 'horas'} de riesgo · daño fuerte: ${e.pf} %`, envio: e.envio,
+      expo: X ? `Distrito de ${s.distrito}: ${miles(s.pob)} hab. y ${alpacasTxt(s.alp)} (INEI).` : '' }; }),
+    acciones: accionesMuni(n, m).map(a => ({ grupo: a.grupo, titulo: (a.grupo ? GRUPOS[a.grupo][0] + ' · ' : '') + plano(a.titulo), texto: plano(a.texto), sectores: a.sectores ? `${sectoresTxt(a.n)}: ${a.sectores}${a.expuestos ? '. ' + a.expuestos + ' (INEI).' : ''}` : '' }))
       .concat(m.de(1).length + m.de(2).length + m.de(3).length ? [{ grupo: 0, titulo: 'A las 7 a. m.', texto: 'Revisa los avisos del campo y reordena la ayuda según los daños reportados.', sectores: '' }] : []),
-    avisos: { resumen: t.avisos ? `${t.avisos} ${t.avisos === 1 ? 'aviso' : 'avisos'} de ${sectoresTxt(t.sectores)}: ${t.helo} con helada, ${t.dano} con daño y ${t.hechos} ${t.hechos === 1 ? 'práctica hecha' : 'prácticas hechas'}.` : 'Todavía no llegan avisos del campo de esta noche.',
+    avisos: { resumen: t.avisos ? `${t.avisos} ${t.avisos === 1 ? 'aviso' : 'avisos'} de ${sectoresTxt(t.sectores)}: ${t.helo} con helada, ${t.dano} con daño y ${t.hechos} ${t.hechos === 1 ? 'práctica hecha' : 'prácticas hechas'}. Son reportes voluntarios, sin verificar.` : 'Todavía no llegan avisos del campo de esta noche.',
               lineas: conAvisos.slice(0, 4).map(i => { const c = campo[m.ss[i].nombre]; return plano(`${m.ss[i].nombre}: ${textoCampo(c)}${pieCampo(c) ? ' · ' + pieCampo(c) : ''}`); }) },
     mapa: MAPA.captura(3), horaMapa: plano(n.horas[k]), leyenda,
     titulos: Object.fromEntries(ORDEN_GRUPO.map(g => [g, `${GRUPOS[g][0]} · ${GRUPOS[g][1]} (${sectoresTxt(m.de(g).length)})`])),
     filas: m.prioridad.map(i => { const e = m.evs[i], s = m.ss[i], g = m.grupo[i], c = campo[s.nombre]; return {
       n: String(m.puesto.get(i)), nombre: s.nombre, provincia: s.provincia.replace('Carlos Fermín', 'C. F.').replace('Mariscal', 'Mcal.'), altura: miles(s.altura), grupo: g, p: e.p + ' %', pf: e.pf + ' %',
       tmin: num(aire[i].tmin) + ' °C', st: num(crias[i].st) + ' °C', ini: g ? plano(e.ini) : '–', hr: g ? e.hr + ' h' : '–',
-      avisos: c ? String(c.avisos) : '–', dano: c && c.dano ? String(c.dano) : '–', kit: g === 1 || g === 2 ? e.kit : g === 3 ? 'avisar' : '–' }; }),
-    pieTabla: ['Riesgo: probabilidad de que el frío llegue al umbral de daño del peor caso del sector (papa en flor o crías recién nacidas). Fuerte: probabilidad de daño fuerte. Mín. aire: temperatura mínima del aire. Sens. crías: sensación térmica con el viento. Avisos y Daños: cuántos reportes mandó el campo esa noche y cuántos de ellos con daño.',
+      avisos: c ? String(c.avisos) : '–', dano: c && c.dano ? String(c.dano) : '–', kit: g === 1 || g === 2 ? e.kit : g === 3 ? 'avisar' : '–',
+      distrito: X ? s.distrito : '', pob: X ? miles(s.pob) : '', alp: X ? miles(s.alp) : '' }; }),
+    conExpo: !!X,
+    /* Una fila por distrito: su prioridad más alta de esta noche, sus sectores en riesgo y lo que hay expuesto. */
+    distritos: X ? distritosDe(m.ss, m.prioridad).map(d => { const l = m.prioridad.filter(i => m.ss[i].ubigeo === d.ubigeo), g = l.reduce((x, i) => Math.min(x, ORDEN_GRUPO.indexOf(m.grupo[i])), 9), enR = l.filter(i => m.grupo[i] !== 0);
+      return { grupo: ORDEN_GRUPO[g], orden: g, riesgo: Math.max(...l.map(i => riesgoExp(m.evs[i], i))), nombre: d.distrito, provincia: d.provincia.replace('Carlos Fermín', 'C. F.').replace('Mariscal', 'Mcal.'), prioridad: GRUPOS[ORDEN_GRUPO[g]][0],
+               sectores: enR.length ? enR.map(i => m.ss[i].nombre).join(', ') : '–', pob: miles(d.pob), alp: miles(d.alp) }; }).sort((a, b) => a.orden - b.orden || b.riesgo - a.riesgo) : [],
+    pieTabla: ['Riesgo: probabilidad de que el frío llegue al umbral de daño del peor caso del sector (papa en flor o crías recién nacidas). Fuerte: probabilidad de daño fuerte. Mín. aire: temperatura mínima del aire. Sens. crías: sensación térmica con el viento. Avisos y Daños: cuántos reportes mandó el campo esa noche y cuántos de ellos con daño.' + (X ? ' Hab. y Alpacas: población censada (2017) y alpacas (2012) de todo el distrito del sector, según el INEI.' : ''),
                'Qué enviar. Kit crías: frazadas, heno y kit veterinario. Kit cultivo: plástico y frazadas. Ambos: los dos. En la Prioridad 1 se envía hoy; en la Prioridad 2 se deja listo; en la Prioridad 3 solo se avisa.'],
     notas: ['Fuente: modelo de inteligencia artificial del equipo ESTADIPROS, que afina el pronóstico global GFS (celdas de 27 km, vía Open-Meteo) a un mapa de 3 km con temperatura, humedad y viento. El modelo está congelado: no se reentrena con los avisos del campo.',
-            reglaPrioridad() + ' La prioridad mide la amenaza que da el modelo; no incluye cuánta población o ganado hay en cada sector.',
+            reglaPrioridad() + (X ? ' La prioridad sale solo de la amenaza que da el modelo. Dentro de cada prioridad los sectores se ordenan por riesgo = amenaza × exposición (amenaza: promedio de la probabilidad de daño y de daño fuerte; exposición: parte de la población y de las alpacas de la zona que está en el distrito).' : ' La prioridad mide la amenaza que da el modelo; no incluye cuánta población o ganado hay en cada sector.'),
+            ...(X ? ['Exposición: población censada por distrito, INEI, Censos Nacionales 2017 (Áncash, Resultados Definitivos, Tomo I, cuadro 1); alpacas por distrito, INEI, IV Censo Nacional Agropecuario 2012 (cuadro 110). Son cifras de todo el distrito, no del sector; varios sectores comparten distrito. No incluyen ovinos. No entran al modelo.'] : []),
             `Limitaciones: el modelo predice la temperatura del aire a 2 m y la hoja puede estar más fría (por eso los umbrales de cultivo llevan ${num(S.malla.margen_hoja, 0)} °C de margen). Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca (Áncash). Umbrales de la papa: FAO, tabla 4.5. Umbrales de las crías: provisionales, definidos por el equipo.`],
   };
 }
@@ -831,6 +861,7 @@ function hojaAnexo(i) {
       <div><span>Helada</span><b>${e.c !== 'verde' && e.tipo ? (e.tipo === 'negra' ? 'Negra' : 'Blanca') : '–'}</b><small>humedad ${e.rhf} %</small></div>
     </div>
     ${e.c !== 'verde' ? `<p class="envio">${ico('caja')}<span><b>Enviar:</b> ${esc(e.envio)} (riesgo por ${e.ambos ? 'las crías y el cultivo' : e.esCrias ? 'las crías' : 'el cultivo'}).</span></p>` : ''}
+    ${exposicion() ? `<p class="nota expo-nota"><b>Distrito de ${esc(s.distrito)}:</b> ${miles(s.pob)} habitantes (Censo 2017) y ${alpacasTxt(s.alp)} (Censo Agropecuario 2012). Fuente: INEI; son cifras de todo el distrito.</p>` : ''}
     <div class="grupo">Del campo</div>
     ${avisos.length ? `<ul class="avisos">${avisos.map(x => `<li><span class="av-ico ${x.accion ? 'hecho' : x.hubo_helada === 'sí' ? 'helo' : 'calma'}">${ico(x.accion ? 'check' : x.hubo_helada === 'sí' ? 'copo' : 'ok')}</span><div><span>${esc(textoAviso(x))}</span><small>${esc(horaDeRegistro(x.registrado))}</small></div></li>`).join('')}</ul>` : '<p class="nota">Sin avisos de este sector todavía.</p>'}
     <div class="grupo">SMS para este sector</div>
