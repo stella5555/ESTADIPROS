@@ -215,6 +215,7 @@ h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; colo
 .lista .nom span.envio b { display: inline; font-weight: 700; }
 .lista .val { text-align: right; font-weight: 700; }
 .lista .val span { display: block; font-size: 0.72rem; color: var(--tenue); font-weight: 500; }
+.lista .val i { font-style: normal; font-size: 0.82em; }
 .rep { font-size: 0.86rem; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); margin-bottom: 6px; }
 .rep b { color: var(--hielo); }
 .vacio { font-size: 0.86rem; color: var(--tenue); margin: 0; }

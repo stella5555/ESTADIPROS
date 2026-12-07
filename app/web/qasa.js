@@ -254,7 +254,7 @@ function dibujarSectores(g, ms) {
   }
   g.globalAlpha = 1;
   for (const k of top) if (S.punto || k !== S.sector) etiqueta(g, ss[k].sx, ss[k].sy, ss[k].nombre, COLOR.rojo, false);
-  const s = lugar(), e = evaluacion();
+  const s = lugar(), e = evaluacionVista();
   if (S.punto) {
     const p = proyectar(s.x, s.y, s.z + 0.6), col = e ? COLOR[e.c] : '#dfe6ff', pulso = (ms / 1400) % 1; s.sx = p[0]; s.sy = p[1];
     g.strokeStyle = col; g.globalAlpha = 1 - pulso; g.lineWidth = 2.2; g.beginPath(); g.arc(s.sx, s.sy, 11 + pulso * 16, 0, 6.3); g.stroke(); g.globalAlpha = 1;
@@ -321,6 +321,15 @@ const nocheActual = () => S.datos && S.datos.noches[S.noche];
 const lugar = () => S.punto || S.malla.sectores[S.sector];
 const evaluacion = () => { const n = nocheActual(); if (!n) return null; return S.punto ? S.punto.ev[n.clave][S.perfil + '|' + S.fase] : n.ev[S.perfil + '|' + S.fase][S.sector]; };
 const ordenMuni = evs => evs.map((_, k) => k).sort((a, b) => (evs[b].p - evs[a].p) || (evs[a].v - evs[b].v));
+/* La evaluación que manda en la vista abierta: en "Mi chacra", el perfil elegido; en "Municipio", el peor caso
+   (papa en flor o crías recién nacidas), igual que la lista. Así la fila, la etiqueta del mapa y la barra dicen lo mismo. */
+function evaluacionVista() {
+  const n = nocheActual(); if (!n) return null;
+  if (S.vista !== 'muni') return evaluacion();
+  if (!S.punto) return muniEvaluaciones(n)[S.sector];
+  const ev = S.punto.ev[n.clave], ep = ev['papa|floracion'] || Object.values(ev)[0];
+  return peorCaso(ep, ev['crias|recien_nacidas'] || ep);
+}
 const perfilActual = () => S.malla.perfiles[S.perfil];
 const faseActual = () => perfilActual().fases.find(f => f.clave === S.fase) || perfilActual().fases[0];
 const faseMasSensible = p => p.fases.reduce((a, b) => (b.critico > a.critico ? b : a), p.fases[0]).clave;
@@ -362,7 +371,7 @@ async function cargarDatos() {
 }
 
 function alCambiarNoche() {
-  const n = nocheActual(), e = evaluacion();
+  const n = nocheActual(), e = evaluacionVista();
   $('#deslizador').max = n.horas.length - 1; S.hora = limita(Q.has('hora') ? +Q.get('hora') : e.kmin, 0, n.horas.length - 1);
   cargarReportes(); pintar(); ponerHora(S.hora);
 }
@@ -375,7 +384,7 @@ async function cargarReportes() {
 function ponerHora(h) {
   const n = nocheActual(); if (!n) return;
   S.hora = limita(h, 0, n.horas.length - 1); $('#deslizador').value = Math.round(S.hora);
-  const k = limita(Math.round(S.hora), 0, n.horas.length - 1), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  const k = limita(Math.round(S.hora), 0, n.horas.length - 1), e = evaluacionVista(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
   $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C · ' + lugar().nombre;
   const exacto = $('#tiraExacto');
   if (exacto) exacto.textContent = `${n.horas[k]} · ${num(serie[k])} °C`;
@@ -394,11 +403,11 @@ let ultimo = 0;
 function avanzar(ms) {
   const n = nocheActual(), dt = Math.min(80, ms - (ultimo || ms)); ultimo = ms;
   let h = S.hora + dt / 1000 * 1.7;
-  if (h >= n.horas.length - 1) { h = n.horas.length - 1; S.jugando = false; $('#btnPlay').textContent = '▶'; setTimeout(() => { if (!S.jugando) ponerHora(evaluacion().kmin); }, 1400); }
+  if (h >= n.horas.length - 1) { h = n.horas.length - 1; S.jugando = false; $('#btnPlay').textContent = '▶'; setTimeout(() => { if (!S.jugando) ponerHora(evaluacionVista().kmin); }, 1400); }
   ponerHora(h);
 }
 
-function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); if (nocheActual()) ponerHora(S.hora); }
+function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) S.hora = S.jugando ? S.hora : evaluacionVista().kmin; pintar(); if (nocheActual()) ponerHora(S.hora); }
 async function pedirPunto(fila, columna) {
   const m = S.malla, r = await fetch(`/api/punto?modo=${S.modo}&fila=${fila}&columna=${columna}`), p = await r.json();
   if (!r.ok || p.error) throw new Error(p.error || 'sin respuesta');
@@ -408,7 +417,7 @@ async function pedirPunto(fila, columna) {
 async function traerPunto(fila, columna) { S.punto = await pedirPunto(fila, columna); }
 async function elegirPunto(fila, columna) {
   try { await traerPunto(fila, columna); } catch (e) { return aviso('No se pudo leer ese punto. Inténtalo otra vez.'); }
-  recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); ponerHora(S.hora);
+  recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacionVista().kmin; pintar(); ponerHora(S.hora);
 }
 
 function ubicarEnMalla(lat, lon) {
@@ -724,17 +733,17 @@ function pintarChacra() {
   if (mantaPuesta) mantaPuesta.classList.toggle('oculto', !protegido);
 }
 
+function peorCaso(ep, ec) {
+  const ganaCrias = ec.p > ep.p || (ec.p === ep.p && ec.v < ep.v);
+  const peor = ganaCrias ? ec : ep;
+  const motivo = ganaCrias ? 'crias' : 'cultivo';
+  const envio = ganaCrias ? 'frazadas, heno y kit veterinario' : 'plástico y frazadas';
+  return { ...peor, motivo, envio, valorMostrar: ganaCrias ? ec.st : ep.tmin, esCrias: ganaCrias };
+}
 function muniEvaluaciones(n) {
   const papas = n.ev['papa|floracion'] || Object.values(n.ev)[0];
   const crias = n.ev['crias|recien_nacidas'] || papas;
-  return papas.map((ep, k) => {
-    const ec = crias[k];
-    const ganaCrias = ec.p > ep.p || (ec.p === ep.p && ec.v < ep.v);
-    const peor = ganaCrias ? ec : ep;
-    const motivo = ganaCrias ? 'crias' : 'cultivo';
-    const envio = ganaCrias ? 'frazadas, heno y kit veterinario' : 'plástico y frazadas';
-    return { ...peor, motivo, envio, valorMostrar: ganaCrias ? ec.st : ep.tmin, esCrias: ganaCrias };
-  });
+  return papas.map((ep, k) => peorCaso(ep, crias[k]));
 }
 
 function textoBrigadas(n, ss, evs, ord, prov) {
@@ -743,13 +752,14 @@ function textoBrigadas(n, ss, evs, ord, prov) {
   txt += `🔴 ${cta('rojo')} en rojo · 🟡 ${cta('ambar')} en ámbar · 🟢 ${cta('verde')} en verde\n`;
   ord.slice(0, 3).forEach((k, i) => {
     const e = evs[k], s = ss[k];
-    txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): ${num(e.valorMostrar)} °C · enviar ${e.envio}\n`;
+    txt += `${i + 1}. ${s.nombre} (${s.provincia}, ${miles(s.altura)} m): ${e.esCrias ? 'sensación' : 'mínima'} ${num(e.valorMostrar)} °C · enviar ${e.envio}\n`;
   });
   return txt.trim();
 }
 
 function pintarMuni() {
   const n = nocheActual(), ss = S.malla.sectores, evs = muniEvaluaciones(n);
+  const emPapa = S.malla.perfiles.papa.emoji, emCrias = S.malla.perfiles.crias.emoji;
   const provs = [...new Set(ss.map(s => s.provincia))].sort();
   if (S.provincia && !provs.includes(S.provincia)) S.provincia = '';
   const ord = ordenMuni(evs).filter(k => !S.provincia || ss[k].provincia === S.provincia);
@@ -763,7 +773,7 @@ function pintarMuni() {
       : '';
     return `<li class="${e.c} ${!S.punto && k === S.sector ? 'sel' : ''}" data-sector="${k}"><span class="n">${i + 1}</span>
       <span class="nom"><b>${esc(s.nombre)}${nrep ? ' · 📝' + nrep : ''}</b><span>${esc(s.provincia)} · ${miles(s.altura)} m</span>${envioHtml}</span>
-      <span class="val">${num(e.valorMostrar)} °C<span>${esc(nivelRiesgo(e))} · ${esc(e.hmin)}</span></span></li>`;
+      <span class="val"><i title="${e.esCrias ? 'Sensación térmica (temperatura + viento) para las crías' : 'Temperatura mínima del aire para la papa'}">${e.esCrias ? emCrias : emPapa}</i> ${num(e.valorMostrar)} °C<span>${esc(nivelRiesgo(e))} · ${esc(e.hmin)}</span></span></li>`;
   }).join('');
   const reps = repsVis.length
     ? repsVis.slice().reverse().map(r => {
@@ -787,7 +797,7 @@ function pintarMuni() {
   $('#panel').innerHTML = nochesHtml + `
     <div class="muni-filtros">
       <label>Provincia: <select id="filtroProv" aria-label="Filtrar ranking por provincia"><option value="">Todas (${ss.length})</option>${opsProv}</select></label>
-      <span class="muni-criterio">Peor caso: papa vs crías</span>
+      <span class="muni-criterio">Peor caso: ${emPapa} mínima de la papa o ${emCrias} sensación de las crías</span>
     </div>` + avisoLimite + `
     <h2>${esc(n.nombre)} · ${ord.length} ${ord.length === 1 ? 'sector' : 'sectores'}</h2>
     <div class="conteo">
@@ -826,7 +836,7 @@ function pintar() {
   $('#panel').scrollTop = y; ponerHoraSinColor(); conviene(); actualizarChacraHora();
 }
 function ponerHoraSinColor() {
-  const n = nocheActual(), k = limita(Math.round(S.hora), 0, n.horas.length - 1), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  const n = nocheActual(), k = limita(Math.round(S.hora), 0, n.horas.length - 1), e = evaluacionVista(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
   $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C · ' + lugar().nombre;
   const exacto = $('#tiraExacto');
   if (exacto) exacto.textContent = `${n.horas[k]} · ${num(serie[k])} °C`;
@@ -1005,7 +1015,7 @@ document.addEventListener('click', async ev => {
   const d = b.dataset;
   if (d.a === 'saltar-tutorial') { detenerTutorial(true); return; }
   detenerTutorial(false);
-  if (d.v) { S.vista = d.v; document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x === b)); detenerVoz(); pintar(); cargarReportes(); }
+  if (d.v) { S.vista = d.v; document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x === b)); detenerVoz(); pintar(); if (S.datos) ponerHora(S.jugando ? S.hora : evaluacionVista().kmin); cargarReportes(); }
   else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; sincronizarFuente(); pintar(); ponerHora(S.hora); }
   else if (d.a === 'sector') modalSector();
   else if (d.a === 'ubicacion') usarMiUbicacion();
