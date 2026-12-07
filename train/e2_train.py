@@ -378,9 +378,62 @@ def kaggle_plan_v11():
                              'regmix': ('--drop', '0.25', '--mixup', '0.4', '--noise', '0.05')})
 
 
+FINAL = {'extra': ('--hemb', '--ph', '4', '--topo', '--mixup', '0.4'), 'cfgs': 'E7,E8,E9,E6', 'semillas': (3, 2), 'humo': False}   # receta del plan 'final'
+
+
+def kaggle_plan_final():
+    """Entrenamiento final (v12), dos etapas con objetivo 'res' y las variantes que ganaron en v10 (FINAL['extra'] = 'todo':
+    hora aprendida, viento x relieve y mixup; +0.010 en validación con 2 semillas).
+    Etapa A (maestras): por configuración, validación normal con 2 semillas, validación a 1 mes con 1 y redes con todo el train.
+    Etapa P (alumnas, pseudo-etiquetas; en v10 +0.004 con 2 semillas y la mejor a 1 mes): la misma receta, sumando al ajuste las
+    horas sin Y (la validación, o el test en las redes finales) con el promedio de las maestras como etiqueta. La entrada del test
+    es data oficial; sus etiquetas no existen y no se usan.
+    Guarda pesos y predicción del test de las redes finales, y las predicciones de validación para elegir la mezcla en local."""
+    import subprocess, sys, json
+    run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
+    humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + (('--limit', '48', '--width', '16') if humo else ())
+    ks = FINAL['cfgs'].split(','); nA, nP = FINAL['semillas']
+    cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
+           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),
+           'E9': ('--arch', 'res', '--offs=-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12'),
+           'E6': ('--arch', 'unet', '--lr', '4e-4')}
+    base = ('--epochs', '30', '--wd', '0.05', '--drop', '0.1', '--target', 'res')
+    stop = lambda n: ('--stop', '1' if humo else str(n))
+    res = {}
+    def mejor(n):
+        try: return json.load(open(os.path.join(SUBS, f'{n}_best.json')))
+        except Exception as e: return {'error': str(e)}
+    def guardar(): json.dump(res, open(os.path.join(SUBS, 'resumen_final.json'), 'w'), indent=1)
+    for k in ks:   # etapa A
+        c = (*base, *cfg[k], *extra)
+        for sd in (0, 1): run(*c, *stop(24), '--seed', str(sd), '--name', f'{k}Aval_s{sd}')
+        run(*c, *stop(18), '--trn_end', '2024051600', '--name', f'{k}Agap_s0')
+        b = [mejor(f'{k}Aval_s{sd}') for sd in (0, 1)]; ep = int(round(np.mean([x.get('epoch', 16) for x in b])))
+        res[f'{k}A'] = {'val_s0': b[0], 'val_s1': b[1], 'gap_s0': mejor(f'{k}Agap_s0'), 'epoca_final': ep}
+        print('RESUMEN final', f'{k}A', res[f'{k}A'], flush=True); guardar()
+        for s in range(nA): run(*c, *stop(ep), '--full', '--seed', str(s), '--name', f'{k}Afull_s{s}')
+    hay = lambda n, suf: os.path.exists(os.path.join(SUBS, f'{n}_{suf}.npy'))
+    mv = ','.join(n for k in ks for sd in (0, 1) if hay(n := f'{k}Aval_s{sd}', 'val'))
+    mg = ','.join(n for k in ks if hay(n := f'{k}Agap_s0', 'val'))
+    mt = ','.join(n for k in ks for s in range(nA) if hay(n := f'{k}Afull_s{s}', 'test'))
+    print('maestras:', mv, '|', mg, '|', mt, flush=True)
+    for k in ks:   # etapa P
+        c = (*base, *cfg[k], *extra, '--pw', '0.5')
+        run(*c, *stop(30), '--pseudo', mv, '--name', f'{k}Pval_s0')
+        run(*c, *stop(22), '--pseudo', mg, '--trn_end', '2024051600', '--name', f'{k}Pgap_s0')
+        b = mejor(f'{k}Pval_s0'); ep = int(b.get('epoch', 22))
+        res[f'{k}P'] = {'val_s0': b, 'gap_s0': mejor(f'{k}Pgap_s0'), 'epoca_final': ep}
+        print('RESUMEN final', f'{k}P', res[f'{k}P'], flush=True); guardar()
+        for s in range(nP): run(*c, *stop(ep), '--pseudo', mt, '--full', '--seed', str(s), '--name', f'{k}Pfull_s{s}')
+    borrar = glob.glob(os.path.join(SUBS, '*.csv'))   # la mezcla y la submission se arman en local
+    for pat in ('*val_s*_test.npy', '*gap_s*_test.npy', '*val_s*.pt', '*gap_s*.pt'): borrar += glob.glob(os.path.join(SUBS, pat))
+    for f in borrar: os.remove(f)
+    print('LISTO', flush=True)
+
+
 PLAN = 'v7'   # plan que corre en Kaggle cuando el script se lanza sin argumentos
 
 if __name__ == '__main__':
     import sys
-    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11}.get(PLAN, kaggle_plan)()
+    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'final': kaggle_plan_final}.get(PLAN, kaggle_plan)()
     else: main()
