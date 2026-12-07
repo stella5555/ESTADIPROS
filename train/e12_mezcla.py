@@ -64,8 +64,10 @@ Gtr, Gte = interp(Xtr), interp(Xte)
 
 def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None):
     """Ridge con kernel entrenado con trn; devuelve una función lambda_relativa -> predicción de la consulta.
-    Con pesos (RH, T, U, V del GFS y la hora) y v, el kernel es propio de la variable objetivo v y solo se predice esa variable."""
-    wv = np.ones(5) if pesos is None else np.asarray(pesos, np.float64)
+    Con pesos y v, el kernel es propio de la variable objetivo v y solo se predice esa variable. pesos = [RH, T, U, V del GFS,
+    hora, tramo medio de la ventana (t±2 a t±4), tramo lejano (t±6)]; el tramo cercano (t-1 a t+1) vale 1."""
+    wv = np.ones(7); wv[:len(pesos or [])] = pesos or []
+    wo = np.array([1.0 if abs(o) <= 1 else wv[5] if abs(o) <= 4 else wv[6] for o in OFFS])[None, :, None, None, None]
     if objetivo == "anom":
         c = np.stack([Y[trn][h[trn] == k].mean(0) for k in range(24)]); Btr, Bq = c[h], c[hq]
     else:
@@ -76,7 +78,7 @@ def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None):
     def feats(Xw, hh):
         ang = 2 * np.pi * hh / 24
         hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * HS * wv[4]
-        return np.c_[(((Xw - mu) / sd) * wv[:4])[:, :, ROWS, COLS].reshape(len(Xw), -1), hora]
+        return np.c_[(((Xw - mu) / sd) * wv[:4] * wo)[:, :, ROWS, COLS].reshape(len(Xw), -1), hora]
 
     Ftr = feats(Xtr[Wtr[trn]], h[trn]); mf = Ftr.mean(0); Ftr -= mf; Fq = feats(Xq, hq) - mf
     K = Ftr @ Ftr.T; Kq = Fq @ Ftr.T

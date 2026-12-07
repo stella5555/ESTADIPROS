@@ -445,11 +445,14 @@ def kaggle_plan_final():
 
 def kaggle_plan_v12():
     """Plan v12: variantes sobre la receta del entrenamiento final ('todo' de v10: 0.3887 con 2 semillas · 0.2814 a 1 mes).
-    Regularización, tamaño, calendario más largo, peso a lo reciente y dos canales derivados del GFS."""
+    Regularización, calendario más largo, peso a lo reciente, dos canales derivados del GFS y, por lo que mostró el ridge (E21),
+    redes que no cruzan variables: apagar variables al azar (xdrop) y especialistas que solo ven lo suyo (xT, xUV, xRH; en esas
+    solo vale el RMSE relativo de su variable, no el score)."""
     T = tuple(FINAL['extra'])
     kaggle_variantes('v12', {k: T + v for k, v in {
         'rec': ('--rec', '60'), 'drop25': ('--drop', '0.25'), 'wd2': ('--wd', '0.2'), 'mixup1': ('--mixup', '1.0'), 'ph12': ('--ph', '12'),
-        'deriv': ('--deriv',), 'bs32': ('--bs', '32'), 'ruido': ('--noise', '0.05'), 'w96': ('--width', '96'), 'largo': ('--epochs', '40')}.items()})
+        'deriv': ('--deriv',), 'xdrop': ('--xdrop', '0.2'), 'xT': ('--xmask', '0,1,0,0', '--vw', '0,1,0,0'),
+        'xUV': ('--xmask', '0,0,1,1', '--vw', '0,0,1,1'), 'xRH': ('--xmask', '1,0,1,1', '--vw', '1,0,0,0'), 'largo': ('--epochs', '40')}.items()})
 
 
 def kaggle_plan_r2():

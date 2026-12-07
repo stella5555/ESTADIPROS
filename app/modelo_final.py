@@ -39,7 +39,9 @@ VARS = ["RH", "T", "U", "V"]
 
 
 class Ridges:
-    """Ridges con kernel sobre el GFS recortado al entorno del valle. Todas las piezas comparten las variables de entrada."""
+    """Ridges con kernel sobre el GFS recortado al entorno del valle. Todas las piezas comparten las variables de entrada.
+    Una pieza puede traer "pesos" (E20): 4 listas, una por variable objetivo, con [RH, T, U, V del GFS, hora, tramo medio de la
+    ventana, tramo lejano]. Entonces cada variable objetivo tiene su propio kernel (train/e20_ridge_pesos.py)."""
 
     def __init__(self, cfg, cache, data_dir=RAIZ / "data", static_path=None, avisar=print):
         self.cfg = cfg
@@ -63,6 +65,13 @@ class Ridges:
         ang = 2 * np.pi * hh / 24
         hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * self.hs
         return np.c_[((Xw - mu) / sd)[:, :, self.filas, self.cols].reshape(len(Xw), -1), hora]
+
+    def _wfeat(self, p):
+        """Peso de cada columna de _feats (orden: hora de la ventana, fila, columna, variable; al final las 4 de la hora del día)."""
+        p = list(p) + [1.0] * (7 - len(p)); nf, nc = len(range(17)[self.filas]), len(range(13)[self.cols])
+        wo = np.array([1.0 if abs(o) <= 1 else p[5] if abs(o) <= 4 else p[6] for o in self.offs])
+        w = wo[:, None, None, None] * np.ones((1, nf, nc, 1)) * np.asarray(p[:4], np.float64)
+        return np.r_[w.ravel(), [p[4]] * 4]
 
     def _ajustar(self, data_dir):
         """Mismo cálculo que ajustar() de train/e12_mezcla.py y ridges() de train/e11_ridge.py, con todo el train."""
@@ -91,6 +100,17 @@ class Ridges:
             # Peso por antigüedad exp(-edad / tau): las horas recientes pesan más. Sin tau, todas pesan igual.
             w = np.exp(-edad / p["tau"]) if p.get("tau") else np.ones(N); s = np.sqrt(w)
             ym = (w[:, None] * An).sum(0) / w.sum()
+            if p.get("pesos"):   # E20: un kernel por variable objetivo
+                alfa = np.empty((N, An.shape[1]), np.float32)
+                for v in range(4):
+                    Fw = Ftr * self._wfeat(p["pesos"][v]); Gv = Fw @ Fw.T; sqv = np.diag(Gv).copy(); medv = 1.0
+                    if p["kernel"] == "rbf":
+                        Dv = sqv[:, None] + sqv[None] - 2 * Gv; medv = np.median(Dv); Gv = np.exp(-Dv / (self.ancho * medv))
+                    ev, U = np.linalg.eigh(s[:, None] * Gv * s[None]); cv = np.arange(v, An.shape[1], 4)
+                    alfa[:, cv] = s[:, None] * (U @ ((U.T @ (s[:, None] * (An[:, cv] - ym[cv]))) / (ev + p["lambdas"][v] * ev.max())[:, None]))
+                    d.update({f"{n}__sq{v}": sqv, f"{n}__med{v}": np.float64(medv)})
+                d.update({f"{n}__alfa": alfa, f"{n}__ym": ym, f"{n}__asd": asd, f"{n}__c": c.astype(np.float32)}); del An
+                continue
             clave = (p["kernel"], p.get("tau"))
             if clave not in eig:
                 K = np.exp(-D / (self.ancho * med)) if p["kernel"] == "rbf" else G
@@ -109,18 +129,29 @@ class Ridges:
         d = self.d; times = np.asarray(times).astype(str); X = np.asarray(X, np.float64)
         E2.OFFS = self.offs; W = E2.windows(times); h = E2.hour(times)
         Fq = self._feats(X[W], h, d["mu"], d["sd"]) - d["mf"]
-        Gq = Fq @ d["Ftr"].astype(np.float64).T
+        clasicas = [p for p in self.cfg["piezas"].values() if not p.get("pesos")]
+        Gq = Fq @ d["Ftr"].astype(np.float64).T if clasicas else None
         Kq = {"lin": Gq}
-        if any(p["kernel"] == "rbf" for p in self.cfg["piezas"].values()):
+        if any(p["kernel"] == "rbf" for p in clasicas):
             Dq = (Fq ** 2).sum(1)[:, None] + d["sq"][None] - 2 * Gq
             Kq["rbf"] = np.exp(-Dq / (self.ancho * float(d["med"])))
-        Gx, out = None, {}
+        Gx, out = None, {}; Ftr = d["Ftr"].astype(np.float64)
         for n, p in self.cfg["piezas"].items():
             B = d[f"{n}__c"].astype(np.float64)[h]
             if p["objetivo"] == "res":
                 if Gx is None: Gx = interp_gfs(X, self.grid, torch.float64)
                 B = Gx + B
-            P = B + ((Kq[p["kernel"]] @ d[f"{n}__alfa"].astype(np.float64) + d[f"{n}__ym"]).reshape(-1, 70, 35, 4)) * d[f"{n}__asd"]
+            alfa = d[f"{n}__alfa"].astype(np.float64)
+            if p.get("pesos"):
+                R = np.empty((len(X), alfa.shape[1]))
+                for v in range(4):
+                    w = self._wfeat(p["pesos"][v]); Fw = Fq * w; Kv = Fw @ (Ftr * w).T
+                    if p["kernel"] == "rbf":
+                        Kv = np.exp(-((Fw ** 2).sum(1)[:, None] + d[f"{n}__sq{v}"][None] - 2 * Kv) / (self.ancho * float(d[f"{n}__med{v}"])))
+                    cv = np.arange(v, alfa.shape[1], 4); R[:, cv] = Kv @ alfa[:, cv]
+            else:
+                R = Kq[p["kernel"]] @ alfa
+            P = B + ((R + d[f"{n}__ym"]).reshape(-1, 70, 35, 4)) * d[f"{n}__asd"]
             P[..., 0] = np.clip(P[..., 0], 0, 100); out[n] = P
         return out
 
