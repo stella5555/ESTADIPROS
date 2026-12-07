@@ -26,6 +26,10 @@ img { max-width: 100%; }
 .boton:hover { border-color: var(--tinta); }
 .boton:active { transform: translateY(1px); }
 .boton:disabled { opacity: .6; cursor: default; }
+[data-a^="hora"]:disabled { opacity: .32; }                    /* Antes y Después se apagan en la primera y la última hora */
+button:disabled:hover { border-color: var(--borde-fuerte); }
+button:disabled:active { transform: none; }
+button:disabled > * { pointer-events: none; }
 .boton.primario { background: var(--acento); color: var(--sobre-acento); border-color: transparent; }
 .boton.claro { background: #ffffff; color: #131936; border-color: transparent; }
 .boton.listo { background: transparent; color: var(--t-verde); border-color: currentColor; }

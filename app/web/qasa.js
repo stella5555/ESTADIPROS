@@ -146,6 +146,8 @@ function ponerHora(h) {
   $('#relojDato').textContent = S.vista === 'muni' ? (S.fuente === 'gfs' ? 'pronóstico global' : 'modelo de Qasa') : `${num(l.valor)} °C en ${lugar().nombre}`;
   if (k === kPintada) return;
   kPintada = k;
+  $$('[data-a="hora-"]').forEach(b => { b.disabled = k === 0; });                       // en los extremos no hay hora anterior ni siguiente
+  $$('[data-a="hora+"]').forEach(b => { b.disabled = k === n.horas.length - 1; });
   const g = $('#grafico'), lec = $('#lectura');
   if (g) { g.innerHTML = A.grafico({ e, horas: n.horas, k, fuente: S.fuente, conGlobal: !esGanado() }); g.setAttribute('aria-valuenow', k); g.setAttribute('aria-valuetext', l.corta); }
   if (lec) lec.textContent = l.larga;
@@ -759,7 +761,7 @@ function cambiarPestana(p) { S.pestana = p; detenerVoz(); pintar(); $('#panel').
 
 document.addEventListener('click', async ev => {
   if (ev.target.id === 'modal' || ev.target.closest('[data-cerrar]')) { cerrarHoja(); if (!ev.target.closest('[data-a]')) return; }
-  const b = ev.target.closest('button, a.boton, tr[data-anexo]'); if (!b) return;
+  const b = ev.target.closest('button, a.boton, tr[data-anexo]'); if (!b || b.disabled) return;
   const d = b.dataset;
   if (d.v) cambiarVista(d.v);
   else if (d.p) cambiarPestana(d.p);
