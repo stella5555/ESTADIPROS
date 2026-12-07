@@ -79,6 +79,8 @@ def main():
     ap.add_argument('--rec', type=float, default=0.0)     # días: peso exp(-antigüedad / rec) a las horas del train (lo reciente se parece más a julio)
     ap.add_argument('--k3', type=float, default=1.0)      # peso extra en la pérdida de las horas que evalúa Kaggle (00, 03, ..., 21 UTC)
     ap.add_argument('--deriv', action='store_true')       # dos canales más del GFS: presión de vapor (humedad absoluta) y rapidez del viento
+    ap.add_argument('--xmask', default='')                # qué variables del GFS entran, p. ej. 0,1,0,0 = solo T (red especialista; se combina con --vw)
+    ap.add_argument('--xdrop', type=float, default=0.0)   # al entrenar, apaga cada variable del GFS con esta probabilidad (que la red no dependa de cruces entre variables)
     ap.add_argument('--vw', default='')                   # pesos de RH,T,U,V en la pérdida, p. ej. 0.5,0.5,1.5,1.5 (red especialista en viento)
     a = ap.parse_args()
     global OFFS
@@ -109,6 +111,8 @@ def main():
     clim = np.stack([Ytr[trn][htr[trn] == k].mean(0) for k in range(24)]).astype(np.float32)
     mu = Xtr[trn].mean((0, 1, 2)); sd = Xtr[trn].std((0, 1, 2))
     Xtr_n = ((Xtr - mu) / sd).astype(np.float32); Xte_n = ((Xte - mu) / sd).astype(np.float32)
+    if a.xmask:
+        xm = np.array([float(q) for q in a.xmask.split(',')] + [1.0] * (NV - 4), np.float32); Xtr_n *= xm; Xte_n *= xm
     clim_val = np.stack([Ytr[~val][htr[~val] == k].mean(0) for k in range(24)])
     clim_rmse_val = np.sqrt(((clim_val[htr[val]] - Ytr[val]) ** 2).mean((0, 1, 2)))
 
@@ -257,6 +261,7 @@ def main():
                 y = lam[:, None, None, None] * y + (1 - lam)[:, None, None, None] * y2
                 wb = lam * wb + (1 - lam) * torch.tensor(wfit[b2], device=DEV)
             if a.noise: x = x + a.noise * torch.randn_like(x)
+            if a.xdrop: x = x * (torch.rand(x.shape[0], 1, 1, 1, x.shape[-1], device=DEV) > a.xdrop).float()
             loss = (wb[:, None, None, None] * VW * (model(x, hh.float()) - y) ** 2).mean() / wb.mean()
             opt.zero_grad(); loss.backward(); opt.step(); sched.step(); step += 1
             d = min(0.998, (1 + step) / (10 + step))

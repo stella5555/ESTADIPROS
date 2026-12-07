@@ -62,19 +62,21 @@ def interp(Xs):
 Gtr, Gte = interp(Xtr), interp(Xte)
 
 
-def ajustar(trn, objetivo, kind, Xq, hq, Gq):
-    """Ridge con kernel entrenado con trn; devuelve una función lambda_relativa -> predicción de la consulta."""
+def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None):
+    """Ridge con kernel entrenado con trn; devuelve una función lambda_relativa -> predicción de la consulta.
+    Con pesos (RH, T, U, V del GFS y la hora) y v, el kernel es propio de la variable objetivo v y solo se predice esa variable."""
+    wv = np.ones(5) if pesos is None else np.asarray(pesos, np.float64)
     if objetivo == "anom":
         c = np.stack([Y[trn][h[trn] == k].mean(0) for k in range(24)]); Btr, Bq = c[h], c[hq]
     else:
         c = np.stack([(Y - Gtr)[trn][h[trn] == k].mean(0) for k in range(24)]); Btr, Bq = Gtr + c[h], Gq + c[hq]
-    A = Y - Btr; asd = A[trn].std((0, 1, 2)); An = (A / asd).reshape(N, -1)
+    A = Y - Btr; asd = A[trn].std((0, 1, 2)); An = (A / asd).reshape(N, -1) if v is None else (A[..., v] / asd[v]).reshape(N, -1)
     mu = Xtr[trn].mean((0, 1, 2)); sd = Xtr[trn].std((0, 1, 2))
 
     def feats(Xw, hh):
         ang = 2 * np.pi * hh / 24
-        hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * HS
-        return np.c_[((Xw - mu) / sd)[:, :, ROWS, COLS].reshape(len(Xw), -1), hora]
+        hora = np.stack([np.sin(ang), np.cos(ang), np.sin(2 * ang), np.cos(2 * ang)], 1) * HS * wv[4]
+        return np.c_[(((Xw - mu) / sd) * wv[:4])[:, :, ROWS, COLS].reshape(len(Xw), -1), hora]
 
     Ftr = feats(Xtr[Wtr[trn]], h[trn]); mf = Ftr.mean(0); Ftr -= mf; Fq = feats(Xq, hq) - mf
     K = Ftr @ Ftr.T; Kq = Fq @ Ftr.T
@@ -89,18 +91,37 @@ def ajustar(trn, objetivo, kind, Xq, hq, Gq):
     ev, U = np.linalg.eigh(s[:, None] * K * s[None]); KU = (Kq * s[None]) @ U; UtY = U.T @ (s[:, None] * (An[trn] - ym))
 
     def pred(lr):
-        P = Bq + ((KU @ (UtY / (ev + lr * ev.max())[:, None]) + ym).reshape(-1, 70, 35, 4)) * asd
+        R = KU @ (UtY / (ev + lr * ev.max())[:, None]) + ym
+        if v is not None:
+            P = Bq[..., v] + R.reshape(-1, 70, 35) * asd[v]; return np.clip(P, 0, 100) if v == 0 else P
+        P = Bq + R.reshape(-1, 70, 35, 4) * asd
         P[..., 0] = np.clip(P[..., 0], 0, 100); return P
     return pred
 
 
-def ridges():
-    """Para cada ridge: lambda por variable elegido con las dos validaciones; predicciones normal, a 1 mes y test."""
+def ridges(pesos=None, cache=CACHE):
+    """Para cada ridge: lambda por variable elegido con las dos validaciones; predicciones normal, a 1 mes y test.
+    pesos = {ridge: {variable: {"pesos": [RH, T, U, V, hora]}}} (de train/e20_ridge_pesos.py): un kernel por variable objetivo."""
     out, lams = {}, {}
     LR = list(np.geomspace(1e-3, 1e6, 28) / 1e3)
+    relv = lambda P, v: np.sqrt(((P - Y[val][..., v]) ** 2).mean()) / CR[v]
     for obj in ("anom", "res"):
         for kind in ("rbf", "lin"):
             n = f"rid_{obj}_{kind}"
+            if pesos is not None:
+                if n not in pesos: continue
+                P3, lb = [[], [], []], []
+                for v in range(4):
+                    w = pesos[n][E2.VARS[v]]["pesos"]
+                    pn = ajustar(~val, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val], w, v)
+                    pg = ajustar(t < CORTE_GAP, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val], w, v)
+                    l = LR[int(np.argmin([relv(pn(q), v) ** 2 + relv(pg(q), v) ** 2 for q in LR]))]; lb.append(l)
+                    P3[0].append(pn(l)); P3[1].append(pg(l)); del pn, pg
+                    P3[2].append(ajustar(np.ones(N, bool), obj, kind, Xte[Wte], hte, Gte, w, v)(l))
+                Pn, Pg, Pt = (np.stack(q, -1) for q in P3)
+                out[n] = (Pn, Pg, Pt); lams[n] = lb
+                print(f"{n:14s} val normal {1 - rel(Pn).mean():.4f} {rel(Pn).round(3)} · a 1 mes {1 - rel(Pg).mean():.4f} {rel(Pg).round(3)} (kernel por variable)", flush=True)
+                continue
             pn = ajustar(~val, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val])
             pg = ajustar(t < CORTE_GAP, obj, kind, Xtr[Wtr[val]], h[val], Gtr[val])
             rn = np.array([rel(pn(l)) for l in LR]); rg = np.array([rel(pg(l)) for l in LR])
@@ -110,7 +131,7 @@ def ridges():
             pt = ajustar(np.ones(N, bool), obj, kind, Xte[Wte], hte, Gte); Pt = sel(pt); del pt
             out[n] = (Pn, Pg, Pt); lams[n] = lb
             print(f"{n:14s} val normal {1 - rel(Pn).mean():.4f} {rel(Pn).round(3)} · a 1 mes {1 - rel(Pg).mean():.4f} {rel(Pg).round(3)}", flush=True)
-    np.savez_compressed(CACHE, **{f"{n}__{i}": a[i].astype(np.float32) for n, a in out.items() for i in range(3)},
+    np.savez_compressed(cache, **{f"{n}__{i}": a[i].astype(np.float32) for n, a in out.items() for i in range(3)},
                         lams=json.dumps(lams))
     return out
 
@@ -132,13 +153,20 @@ def main():
     ap.add_argument("--recalcular", action="store_true")
     ap.add_argument("--piezas", default="")          # lista separada por comas; vacío = todas
     ap.add_argument("--nombre", default="E12_mezcla")
+    ap.add_argument("--pesos", action="store_true")  # ridges con un kernel por variable (pesos de train/e20_ridge_pesos.py, en la carpeta de salidas)
     ap.add_argument("--final", default="")           # carpeta con las salidas del entrenamiento final (kaggle_plan_final de e2_train.py)
     a = ap.parse_args()
-    if a.solo_ridge or a.recalcular or not os.path.exists(CACHE):
-        piezas = ridges()
+    cache = CACHE.replace(".npz", "_w.npz") if a.pesos else CACHE
+    if a.solo_ridge or a.recalcular or not os.path.exists(cache):
+        pes = None
+        if a.pesos:
+            import glob
+            pes = {os.path.basename(f)[8:-5]: json.load(open(f)) for f in glob.glob(os.path.join(SUBS, "ridge_w_*.json"))}
+            pes = {f"rid_{k}": q for k, q in pes.items()}; print("ridges con kernel por variable:", sorted(pes))
+        piezas = ridges(pes, cache)
         if a.solo_ridge: return
     else:
-        z = np.load(CACHE); piezas = {}
+        z = np.load(cache); piezas = {}
         for k in z.files:
             if "__" in k: n, i = k.split("__"); piezas.setdefault(n, [None] * 3)[int(i)] = z[k].astype(np.float64)
     ld = lambda f: np.load(f).astype(np.float64)
