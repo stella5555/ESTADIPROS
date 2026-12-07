@@ -77,10 +77,20 @@ function proyectar(x, y, z) {
 }
 function angulos() { T3.ca = Math.cos(T3.az); T3.sa = Math.sin(T3.az); T3.ce = Math.cos(T3.el); T3.se = Math.sin(T3.el); }
 
+function limiteSuperiorMapa() {
+  const barra = $('.barra');
+  return Math.max(4, (barra ? Math.ceil(barra.getBoundingClientRect().bottom) : (VW <= 860 ? 96 : 60)) + 4);
+}
+
 /* Zona libre de la pantalla (sin el panel ni la línea de tiempo) y escala para que el valle entre completo. */
 function zonaLibre() {
-  const movil = VW <= 860;
-  return movil ? { x0: 6, x1: VW - 6, y0: 90, y1: VH * 0.36 - 60 } : { x0: 526, x1: VW - 16, y0: 72, y1: VH - 86 };
+  const movil = VW <= 860, yBarra = limiteSuperiorMapa();
+  if (!movil) return { x0: 526, x1: VW - 16, y0: Math.max(72, yBarra + 12), y1: VH - 86 };
+  const tiempo = $('#tiempo'), yTiempo = tiempo && !tiempo.classList.contains('oculto')
+    ? Math.floor(tiempo.getBoundingClientRect().top) - 6
+    : Math.floor(VH * 0.36 - 60);
+  const y0 = Math.min(yBarra + 28, Math.max(yBarra + 6, yTiempo - 48));
+  return { x0: 6, x1: VW - 6, y0, y1: Math.max(y0 + 44, yTiempo) };
 }
 function encuadrar() {
   if (!T3.listo) return;
@@ -158,13 +168,30 @@ const ESTRELLAS = (() => { let s = 7; const r = () => (s = (s * 16807) % 2147483
 const CAJAS = [];   /* etiquetas ya dibujadas en este cuadro */
 function etiqueta(g, x, y, txt, color, fuerte) {
   g.font = (fuerte ? '700 13px' : '600 11px') + ' "Segoe UI", system-ui, sans-serif';
-  const w = g.measureText(txt).width + (fuerte ? 18 : 12), h = fuerte ? 24 : 18, bx = limita(x - w / 2, 4, VW - w - 4); let by = y - h - (fuerte ? 16 : 10);
+  const w = g.measureText(txt).width + (fuerte ? 18 : 12), h = fuerte ? 24 : 18;
+  const yMin = limiteSuperiorMapa(), z = zonaLibre(), yMax = Math.max(yMin + h, (VW <= 860 ? z.y1 : VH - 16) - h);
+  const bx = limita(x - w / 2, 4, VW - w - 4);
+  let by = y - h - (fuerte ? 16 : 10);
   const y0 = by;
+  const choca = yy => CAJAS.find(c => bx < c[0] + c[2] && c[0] < bx + w && yy < c[1] + c[3] + 1 && c[1] < yy + h + 1);
   for (let i = 0; i < 6; i++) {   /* que no se encimen: sube lo justo para quedar encima de la que estorba */
-    const c = CAJAS.find(c => bx < c[0] + c[2] && c[0] < bx + w && by < c[1] + c[3] + 1 && c[1] < by + h + 1); if (!c) break;
+    const c = choca(by); if (!c) break;
     by = c[1] - h - 2;
   }
-  if (by < y0) { g.strokeStyle = color; g.globalAlpha = 0.7; g.lineWidth = 1; g.beginPath(); g.moveTo(x, by + h); g.lineTo(x, y - 6); g.stroke(); g.globalAlpha = 1; }
+  if (by < yMin) {
+    /* Si no cabe arriba (p. ej. en celular bajo la barra), prueba debajo del punto */
+    let alt = y + (fuerte ? 14 : 10);
+    for (let i = 0; i < 6; i++) {
+      const c = choca(alt); if (!c) break;
+      alt = c[1] + c[3] + 2;
+    }
+    by = (alt >= yMin && alt <= yMax) ? alt : limita(by, yMin, yMax);
+  }
+  if (by < y0 && by + h < y - 6) {
+    g.strokeStyle = color; g.globalAlpha = 0.7; g.lineWidth = 1; g.beginPath(); g.moveTo(x, by + h); g.lineTo(x, y - 6); g.stroke(); g.globalAlpha = 1;
+  } else if (by > y + 6) {
+    g.strokeStyle = color; g.globalAlpha = 0.7; g.lineWidth = 1; g.beginPath(); g.moveTo(x, by); g.lineTo(x, y + 6); g.stroke(); g.globalAlpha = 1;
+  }
   CAJAS.push([bx, by, w, h]);
   g.fillStyle = 'rgba(8,12,32,0.86)'; g.beginPath(); g.roundRect(bx, by, w, h, h / 2); g.fill();
   g.strokeStyle = color; g.lineWidth = fuerte ? 1.6 : 1; g.stroke();
@@ -191,13 +218,13 @@ function cuadro(ms) {
   dibujarSectores(g, ms); brujula(g);
   if (S.fuente === 'gfs' && S.datos) {
     const z = zonaLibre(); g.font = '700 14px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.92)';
-    g.fillText('Así lo ve el pronóstico global solo: una cifra cada 27 km', (z.x0 + z.x1) / 2, z.y0 + 4); g.textAlign = 'left';
+    g.fillText('Así lo ve el pronóstico global solo: una cifra cada 27 km', (z.x0 + z.x1) / 2, Math.max(limiteSuperiorMapa() + 10, z.y0 + 4)); g.textAlign = 'left';
   }
 }
 
 /* Brújula: hacia dónde queda el norte con el giro actual. */
 function brujula(g) {
-  const z = zonaLibre(), x = z.x1 - 30, y = z.y0 + (VW <= 860 ? 46 : 54), dx = -T3.sa, dy = -T3.ca * T3.se, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
+  const z = zonaLibre(), x = z.x1 - 30, y = z.y0 + (VW <= 860 ? 22 : 54), dx = -T3.sa, dy = -T3.ca * T3.se, n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
   g.fillStyle = 'rgba(8,12,32,0.7)'; g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 18, 0, 6.3); g.fill(); g.stroke();
   g.strokeStyle = g.fillStyle = '#9fe8ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - ux * 9, y - uy * 9); g.lineTo(x + ux * 6, y + uy * 6); g.stroke();
   g.beginPath(); g.moveTo(x + ux * 13, y + uy * 13); g.lineTo(x + ux * 5 - uy * 4.5, y + uy * 5 + ux * 4.5); g.lineTo(x + ux * 5 + uy * 4.5, y + uy * 5 - ux * 4.5); g.closePath(); g.fill();
@@ -318,7 +345,7 @@ async function cargarDatos() {
     S.datos = d; S.noche = Math.max(0, d.noches.findIndex(n => n.relativa === 0));
     if (S.punto) await traerPunto(S.punto.fila, S.punto.columna);
     c.classList.add('oculto'); $('#tiempo').classList.remove('oculto'); $('#leyenda').classList.remove('oculto');
-    alCambiarNoche();
+    encuadrar(); alCambiarNoche();
   } catch (e) {
     $('#cargandoTxt').textContent = 'No se pudo leer el pronóstico (' + e.message + '). Revisa la conexión a internet y recarga la página.';
     c.querySelector('.aro').style.display = 'none';
