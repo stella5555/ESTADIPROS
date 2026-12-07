@@ -834,7 +834,8 @@ function hablar(boton) {
 
 /* ------------------------------------------------------------------ ventanas */
 function abrirModal(html) { detenerTutorial(false); $('#hoja').innerHTML = html; $('#modal').classList.remove('oculto'); }
-function cerrarModal() { $('#modal').classList.add('oculto'); iniciarTutorialSiToca(); }
+/* El tutorial arranca cuando termina el clic que cierra la ventana: si no, ese mismo clic (en "Listo" o "✕") lo detenía. */
+function cerrarModal() { $('#modal').classList.add('oculto'); setTimeout(iniciarTutorialSiToca, 0); }
 $('#modal').addEventListener('click', ev => { if (ev.target.id === 'modal' || ev.target.closest('[data-cerrar]')) cerrarModal(); });
 
 function modalSector(filtro = '') {
