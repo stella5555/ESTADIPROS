@@ -6,7 +6,8 @@ Qasa · Pruebas de la capa de decisión (sin modelo, sin internet y sin la data 
 Arma noches sintéticas, de templadas a muy frías y de secas a húmedas, y revisa lo que la interfaz da por hecho:
   1. el SMS cabe en un solo mensaje (160 caracteres del alfabeto GSM) en los 49 sectores, todos los perfiles y los 3 colores;
   2. el plan de acción sale solo con ámbar o rojo, y un "Ya lo hice" se guarda, se lee y se puede desmarcar;
-  3. las horas de riesgo, las horas bajo 0 °C y el tipo de helada son coherentes con el semáforo.
+  3. las horas de riesgo, las horas bajo 0 °C y el tipo de helada son coherentes con el semáforo;
+  4. la caché en disco del GFS: se guarda cada descarga y, si Open-Meteo falla, se usa la última con su fecha.
 """
 import sys
 import tempfile
@@ -87,7 +88,54 @@ def revisar():
         except ValueError:
             pass
     print('"Ya lo hice": se guarda, se desmarca y rechaza prácticas de otro plan')
+    revisar_cache()
     print("Todo en orden.")
+
+
+def revisar_cache():
+    """Caché en disco del GFS (app/pronostico.py), con Open-Meteo simulado: descarga, red caída y copia guardada."""
+    import pronostico as P
+
+    class ModeloFalso:                                          # lo mínimo que obtener() le pide al modelo
+        veces = 0
+        def margen(self): return 0
+        def predecir(self, X, t): ModeloFalso.veces += 1; return np.zeros((len(t), 70, 35, 4), np.float32), t
+        def gfs_a_3km(self, X): return np.zeros((len(X), 70, 35, 4), np.float32)
+
+    X = np.ones((6, 17, 13, 4), np.float32); t = np.array([f"20261207{h:02d}" for h in range(6)]); red = {"ok": True, "pedidos": 0}
+
+    def open_meteo(**_):
+        red["pedidos"] += 1
+        if not red["ok"]: raise ConnectionError("sin internet")
+        return X, t
+
+    original = (P.get_gfs_forecast, P.CACHE)
+    try:
+        with tempfile.TemporaryDirectory() as carpeta:
+            P.get_gfs_forecast, P.CACHE = open_meteo, Path(carpeta) / "cache"
+            red["ok"] = False
+            try:
+                P.gfs_vivo(48, 14); raise AssertionError("sin red y sin copia guardada debe avisar, no inventar un pronóstico")
+            except RuntimeError as ex:
+                assert "descarga guardada" in str(ex), ex
+            red["ok"] = True
+            a = P.obtener(ModeloFalso(), horas=48)              # primera descarga: se guarda con su fecha y hora
+            assert a["sin_red"] is None and (P.CACHE / "gfs_vivo.npz").exists()
+            assert P.leer_copia()[2] == a["descargado"]
+            pedidos = red["pedidos"]; P.gfs_vivo(48, 14)        # copia reciente: no se vuelve a pedir a la API
+            assert red["pedidos"] == pedidos
+            red["ok"] = False
+            b = P.obtener(ModeloFalso(), horas=48, refresco_h=0, anterior=a)   # red caída: la copia, con su fecha
+            assert b["sin_red"] and "sin internet" in b["sin_red"] and b["descargado"] == a["descargado"]
+            assert np.array_equal(b["X"], X) and ModeloFalso.veces == 1        # misma copia: el modelo no se pasa otra vez
+            c = P.obtener(ModeloFalso(), horas=48, refresco_h=0)               # sin "anterior" se calcula con la copia
+            assert c["sin_red"] and ModeloFalso.veces == 2 and np.array_equal(c["times"], t)
+            red["ok"] = True
+            d = P.obtener(ModeloFalso(), horas=48, refresco_h=0, anterior=b)   # vuelve la red: descarga nueva
+            assert d["sin_red"] is None and d["descargado"] >= a["descargado"] and ModeloFalso.veces == 3
+    finally:
+        P.get_gfs_forecast, P.CACHE = original
+    print("Caché del GFS: se guarda cada descarga; con la red caída se usa la última copia y se dice de cuándo es")
 
 
 if __name__ == "__main__":

@@ -211,6 +211,10 @@ function pintarCabecera() {
   if (S.malla) $('#btnDatos').innerHTML = S.modo === 'caso'
     ? `${ico('calendario')}<span class="larga">Noche real · ${fechaCaso()}</span><span class="corta">${fechaCaso().replace(/ \d{4}$/, '')}</span>`
     : `${ico('senal')}<span class="larga">Hoy · en vivo</span><span class="corta">Hoy</span>`;
+  /* Si falló la red, el servidor usa la última descarga guardada del GFS: se dice siempre, en las dos vistas. */
+  const copia = !!(S.datos && S.datos.gfs_copia);
+  $('#copia').classList.toggle('oculto', !copia);
+  if (copia) $('#copia').innerHTML = `${ico('alerta')}<span><b>Sin conexión con Open-Meteo.</b> Pronóstico descargado el ${esc(S.datos.gfs_descargado)}</span>`;   // la hora ya termina en punto
   if (!S.malla || !S.datos) return;
   const s = lugar(), p = perfilActual(), f = faseActual(), e = evaluacion(), pendientes = e.plan.filter(x => !(x.clave in hechosAqui())).length;
   $('#lugar').innerHTML = `
@@ -859,8 +863,9 @@ function hojaInfo() {
       <li>Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca. En otros meses puede fallar más.</li>
       <li>Los reportes de los agricultores arman el mapa del municipio y servirán para ajustar el margen de la alerta. El modelo no se reentrena con ellos.</li>
       <li>El SMS es una vista previa: Qasa no envía mensajes por sí sola.</li>
+      <li>Cada descarga del pronóstico global se guarda en el equipo. Si falla internet, Qasa usa la última y avisa de qué fecha y hora es.</li>
     </ul>
-    <p class="nota">GFS usado: del ${esc(S.datos.gfs_desde)} al ${esc(S.datos.gfs_hasta)} (hora de Perú). Modelo: ${esc(S.malla.modelo)}. Equipo ESTADIPROS · Hackathon IA PUCP 2026.</p>`, 'ancha');
+    <p class="nota">GFS usado: del ${esc(S.datos.gfs_desde)} al ${esc(S.datos.gfs_hasta)} (hora de Perú)${S.datos.gfs_descargado ? `, descargado de Open-Meteo el ${esc(S.datos.gfs_descargado)}${S.datos.gfs_copia ? ' (copia guardada: ahora no hay conexión)' : ''}` : ''}. Modelo: ${esc(S.malla.modelo)}. Equipo ESTADIPROS · Hackathon IA PUCP 2026.</p>`, 'ancha');
 }
 
 /* El detalle de un sector para el municipio: por qué está en ese puesto, qué enviar y cómo avisar. */

@@ -6,7 +6,8 @@ Qasa · Escudo contra Heladas · Servidor local de la app.
 
 Solo usa la biblioteca estándar de Python. Sirve la interfaz (app/web/) y tres rutas de datos:
   /api/malla     relieve de 3 km, sectores y perfiles (inmediato, para dibujar el valle mientras carga el modelo)
-  /api/datos     GFS de Open-Meteo -> modelo final de Kaggle -> capa de decisión (app/heladas.py), por noche
+  /api/datos     GFS de Open-Meteo -> modelo final de Kaggle -> capa de decisión (app/heladas.py), por noche.
+                 Si Open-Meteo falla se usa la última descarga guardada en app/cache/ y la respuesta lo dice.
   /api/punto     la misma evaluación para cualquier celda de 3 km (cuando el usuario toca su chacra en el relieve)
   /api/reporte   guarda el reporte "¿heló?" del agricultor · /api/reportes los lista para el municipio
   /api/accion    guarda un "Ya lo hice" del plan de acción · /api/campo junta reportes y acciones para el municipio
@@ -42,6 +43,7 @@ TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".json": "application/json; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 API = 4          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
 HORAS_VIVO = 84  # horas de GFS hacia adelante: alcanzan para tres noches completas (hoy, mañana y pasado mañana)
+REINTENTO_S = 600  # con la red caída se sirve la copia guardada del GFS y la descarga se vuelve a intentar cada 10 minutos
 CUANDO = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche", 2: "Pasado mañana en la noche"}
 CORTO = {-1: "Anoche", 0: "Hoy", 1: "Mañana", 2: "Pasado"}
 
@@ -77,6 +79,12 @@ _cache = {}      # (modo, fecha) -> (momento, respuesta en JSON, datos crudos)
 
 def ahora_lima():
     return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=5)
+
+
+def cuando_lima(utc):
+    """Un momento en UTC, dicho en hora de Perú: '7 de diciembre a las 2:40 a. m.'"""
+    d = utc - timedelta(hours=5)
+    return f"{d.day} de {MESES[d.month - 1]} a las {d.hour % 12 or 12}:{d.minute:02d} {'a. m.' if d.hour < 12 else 'p. m.'}"
 
 
 def modelo():
@@ -169,20 +177,31 @@ def _armar(modo, fecha, d):
                         G=[np.round(Tg[k] * 10).astype(int).ravel().tolist() for k in range(len(idx))],
                         ev=ev, muni=muni))
     return dict(modo=modo, fecha=fecha if modo == "caso" else None, noches=out, ahora=ahora_lima().isoformat(timespec="minutes"),
-                gfs_desde=f"{H.hora_lima(times[0]):%d/%m %H:%M}", gfs_hasta=f"{H.hora_lima(times[-1]):%d/%m %H:%M}")
+                gfs_desde=f"{H.hora_lima(times[0]):%d/%m %H:%M}", gfs_hasta=f"{H.hora_lima(times[-1]):%d/%m %H:%M}",
+                # Caché en disco: cuándo se bajó de Open-Meteo este GFS y si es la copia guardada porque ahora falló la red
+                gfs_descargado=cuando_lima(d["descargado"]) if d.get("descargado") else None, gfs_copia=bool(d.get("sin_red")))
 
 
 def datos(modo, fecha):
-    """Respuesta de /api/datos (bytes JSON). En vivo se refresca cada 3 horas; el caso real no cambia."""
+    """
+    Respuesta de /api/datos (bytes JSON). En vivo se refresca cada 3 horas; el caso real no cambia.
+    Si Open-Meteo falla, pronostico.py entrega la última descarga guardada en disco: se sirve esa, la interfaz muestra
+    "Pronóstico descargado el <fecha y hora>" y la descarga se vuelve a intentar cada 10 minutos.
+    """
     from pronostico import obtener
     modo = "caso" if modo == "caso" else "vivo"; fecha = (fecha or CASO_REAL) if modo == "caso" else None
     with _candado:
         c = _cache.get((modo, fecha))
-        if c and (modo == "caso" or time.time() - c[0] < 3 * 3600): return c[1]
-        t0 = time.time(); d = obtener(modelo(), fecha=fecha, horas=HORAS_VIVO)
-        if not fecha and H.hora_lima(d["times"][-1]) < ahora_lima() + timedelta(hours=HORAS_VIVO - 8):
+        if c and (modo == "caso" or time.time() - c[0] < (REINTENTO_S if c[2].get("sin_red") else 3 * 3600)): return c[1]
+        t0 = time.time(); d = obtener(modelo(), fecha=fecha, horas=HORAS_VIVO, anterior=c[2] if c else None)
+        if not fecha and not d.get("sin_red") and H.hora_lima(d["times"][-1]) < ahora_lima() + timedelta(hours=HORAS_VIVO - 8):
             d = obtener(modelo(), horas=HORAS_VIVO, refresco_h=0)     # la descarga guardada era más corta: se pide otra vez
-        cuerpo = json.dumps(_armar(modo, fecha, d), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        r = _armar(modo, fecha, d)
+        if d.get("sin_red"):
+            print(f"Sin conexión con Open-Meteo ({d['sin_red']}): se usa la copia guardada del {r['gfs_descargado']}", flush=True)
+            if not r["noches"]:
+                raise RuntimeError(f"no hay conexión con Open-Meteo y la copia guardada, del {r['gfs_descargado']}, ya no cubre esta noche")
+        cuerpo = json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         _cache[(modo, fecha)] = (time.time(), cuerpo, d)
         print(f"Pronóstico listo ({modo}{' ' + fecha if fecha else ''}) en {time.time() - t0:.0f} s", flush=True)
         return cuerpo
