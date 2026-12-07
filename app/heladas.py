@@ -10,6 +10,8 @@ El modelo está congelado: los reportes de los usuarios solo ajustan el margen d
 import csv
 import json
 import math
+import os
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -18,7 +20,9 @@ import numpy as np
 
 APP = Path(__file__).resolve().parent
 DATOS = APP / "datos"
-REPORTES = APP / "salidas" / "reportes.csv"
+SALIDAS = Path(os.environ.get("QASA_SALIDAS", APP / "salidas"))    # QASA_SALIDAS: otra carpeta para las pruebas
+REPORTES = SALIDAS / "reportes.csv"
+ACCIONES_HECHAS = SALIDAS / "acciones.csv"
 
 # ---------------------------------------------------------------------------
 # Umbrales. Cultivos: FAO, "Frost protection: fundamentals, practice and economics", vol. 1, cap. 4, tabla 4.5
@@ -127,6 +131,33 @@ def relieve(dem, i, j, radio=2):
     return "zona baja (fondo de valle o quebrada)" if d < -150 else "zona alta (loma o cumbre)" if d > 150 else "ladera o pampa"
 
 
+def punto_escarcha(T_c, rh):
+    """
+    Punto de escarcha (°C): hasta dónde debe enfriarse una superficie para que el vapor del aire se deposite como hielo.
+    Fórmulas de Magnus con los coeficientes de la OMM (Guía n.º 8): sobre agua para la presión de vapor del aire
+    y sobre hielo para invertirla.
+    """
+    x = math.log(max(float(rh), 1.0) / 100) + 17.62 * T_c / (243.12 + T_c)
+    return 272.62 * x / (22.46 - x)
+
+
+def tipo_helada(tmin_aire, rh, margen=None):
+    """
+    ("blanca" | "negra" | "", punto de escarcha). Vacío si la superficie no llega a 0 °C.
+
+    FAO, Frost Protection, vol. 1, cap. 1, "Radiation frost" (https://www.fao.org/4/y7223e/y7223e07.htm): hay helada
+    negra cuando la temperatura baja de 0 °C y no se forma hielo en la superficie, porque el aire está seco; con humedad
+    alta el vapor se deposita como hielo (helada blanca o escarcha), que suele dañar menos por el calor que libera.
+
+    Regla: la superficie (la hoja) se estima con el mismo margen de la alerta (aire a 2 m menos MARGEN_HOJA). Si llega al
+    punto de escarcha, se forma hielo: blanca. Si queda por encima, no: negra. Usa la humedad del modelo a la hora más fría.
+    """
+    margen = MARGEN_HOJA["cultivo"] if margen is None else margen
+    superficie = tmin_aire - margen; pe = punto_escarcha(tmin_aire, rh)
+    if round(superficie, 1) > 0: return "", pe
+    return ("blanca" if pe >= superficie else "negra"), pe
+
+
 def _phi(x):
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
@@ -166,7 +197,13 @@ def evaluar(Y, G, times, idx, sector, perfil, fase, margen=None):
     # (nadie riega ni mueve animales de madrugada).
     tarde = (horas[0] - timedelta(hours=12)).replace(hour=0)
     limite = min(max(inicio - timedelta(hours=2), tarde + timedelta(hours=17)), tarde + timedelta(hours=21))
-    return dict(sector=sector["sector"], provincia=sector["provincia"], altura=sector["altura_celda_m"], perfil=perfil, fase=fase,
+    # Para el plan y el municipio: cuánto dura el riesgo, cuántas horas pasa el aire bajo 0 °C y si la helada trae escarcha.
+    fin = horas[int(bajo[-1])] if len(bajo) else horas[k]
+    Tc = T - sesgo; kT = int(Tc.argmin()); rh_fria = float(np.clip(Y[idx[kT], i, j, 0], 0, 100))
+    tipo, escarcha = tipo_helada(float(Tc[kT]), rh_fria)
+    extra = dict(fin=fin, horas_riesgo=int(len(bajo)), horas_bajo_0=int((np.round(Tc, 1) <= 0).sum()),
+                 tipo_helada=tipo, punto_escarcha=escarcha, rh_fria=rh_fria)
+    return dict(**extra, sector=sector["sector"], provincia=sector["provincia"], altura=sector["altura_celda_m"], perfil=perfil, fase=fase,
                 color=color, prob=prob, prob_fuerte=prob_fuerte, umbral=umbral, critico=f["critico"], margen=margen,
                 valor_min=vmin, tmin=float((T - sesgo).min()), st_min=float((st - sesgo).min()), viento_kmh=float(v[k] * 3.6), rh=float(Y[idx[k], i, j, 0]),
                 hora_min=horas[k], inicio=inicio, limite=limite, tmin_gfs=float(Tg.min()),
@@ -209,6 +246,72 @@ def mensaje(e, idioma="es"):
                             viento=round(e["viento_kmh"]), accion=accion).replace("m..", "m.")
 
 
+# ---------------------------------------------------------------------------
+# SMS para celulares básicos: un solo mensaje de 160 caracteres
+# ---------------------------------------------------------------------------
+SMS_MAX = 160
+# Alfabeto básico de los SMS (GSM 03.38). No trae á, í, ó, ú, "°" ni emojis: con uno solo de esos caracteres el mensaje
+# pasa a otra codificación y el límite baja de 160 a 70. Por eso el SMS se escribe sin tildes ni símbolos.
+GSM7 = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡"
+           "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
+_A_GSM = str.maketrans({"−": "-", "–": "-", "—": "-", "·": "-", "°": "", "→": ">", "…": ".", "“": '"', "”": '"', "’": "'"})
+# Plantillas en español. En quechua se arman con las mismas frases del borrador de mensajes.json (pendiente de revisión).
+SMS = {
+    "es": {
+        "cultivo_rojo": "QASA {sector}: HELADA esta noche. Minima {tmin} C a las {hora_min}. Riega por la tarde y cubre tu {cultivo} con paja o manta antes de las {hora_limite}.",
+        "cultivo_rojo_hoja": "QASA {sector}: riesgo de HELADA esta noche. Minima {tmin} C a las {hora_min}. Riega por la tarde y cubre tu {cultivo} con paja o manta antes de las {hora_limite}.",
+        "cultivo_ambar": "QASA {sector}: PUEDE HELAR esta noche. Minima {tmin} C a las {hora_min}. Ten lista la paja o la manta para tu {cultivo} y revisa el aviso a las 6 pm.",
+        "cultivo_verde": "QASA {sector}: SIN HELADA esta noche. Minima {tmin} C a las {hora_min}. Hoy tu {cultivo} no necesita proteccion.",
+        "ganado_rojo": "QASA {sector}: FRIO FUERTE para las crias. Viento {viento} km/h, se siente {st} C a las {hora_min}. Guardalas en el cobertizo con cama seca antes de las {hora_limite}.",
+        "ganado_ambar": "QASA {sector}: el frio PUEDE AFECTAR a las crias. Viento {viento} km/h, se siente {st} C a las {hora_min}. Acercalas al cobertizo antes de las {hora_limite}.",
+        "ganado_verde": "QASA {sector}: sin frio peligroso para las crias esta noche. Se siente {st} C a las {hora_min}.",
+    },
+    "qu": {
+        "cultivo_rojo": "QASA {sector}: kanan paqas QASAMUNQAM. Alalaq {tmin} C, {hora_min}. {hora_limite}-kama: {accion}.",
+        "cultivo_rojo_hoja": "QASA {sector}: kanan paqas raphipi qasamunmanmi. Alalaq {tmin} C, {hora_min}. {hora_limite}-kama: {accion}.",
+        "cultivo_ambar": "QASA {sector}: kanan paqas QASAMUNMANMI. Alalaq {tmin} C, {hora_min}. {cultivo}nikipaq: {accion}.",
+        "cultivo_verde": "QASA {sector}: kanan paqas manam qasamunqatsu. Alalaq {tmin} C, {hora_min}.",
+        "ganado_rojo": "QASA {sector}: kanan paqas mallwa uywakunapaq ALLÄPA ALALAQMI kanqa. Wayrawan {st} C, {hora_min}. {hora_limite}-kama: {accion}.",
+        "ganado_ambar": "QASA {sector}: kanan paqas alalaq mallwa uywakunata QISHYATSINMANMI. Wayrawan {st} C, {hora_min}. {hora_limite}-kama: {accion}.",
+        "ganado_verde": "QASA {sector}: kanan paqas alalaq mallwa uywakunapaq manam mantsakuypaqtsu. Wayrawan {st} C, {hora_min}.",
+    },
+}
+
+
+def a_gsm(texto):
+    """El texto en el alfabeto básico de los SMS: sin tildes y sin símbolos que no existen en GSM 03.38."""
+    out = []
+    for c in str(texto).translate(_A_GSM):
+        if c in GSM7: out.append(c); continue
+        base = unicodedata.normalize("NFD", c)[0]          # á -> a, Á -> A
+        if base in GSM7: out.append(base)
+    return " ".join("".join(out).split())
+
+
+def _hora_sms(dt):
+    return f"{dt.hour % 12 or 12} {'am' if dt.hour < 12 else 'pm'}"
+
+
+def sms(e, idioma="es"):
+    """El aviso en un solo SMS: como mucho SMS_MAX caracteres del alfabeto GSM. Si no cabe, se acorta el nombre del sector."""
+    p = PERFILES[e["perfil"]]; tipo = p["tipo"]; clave = f"{tipo}_{e['color']}"
+    if tipo == "cultivo" and e["color"] == "rojo" and _sobre_cero(e["tmin"]): clave += "_hoja"
+    plantillas = SMS.get(idioma, SMS["es"]); mensajes = MENSAJES.get(idioma, {})
+    accion = mensajes.get(f"accion_{tipo}_{e['color']}", ACCIONES.get((tipo, e["color"]), ""))
+
+    def armar(sector, accion):
+        return a_gsm(plantillas[clave].format(
+            sector=sector, tmin=_num(e["tmin"]), st=_num(e["st_min"]), viento=round(e["viento_kmh"]), cultivo=p["nombre"].lower(),
+            hora_min=_hora_sms(e["hora_min"]), hora_limite=_hora_sms(e["limite"]), accion=accion.replace("6 p. m.", "6 pm")))
+
+    sector = a_gsm(e["sector"]); txt = armar(sector, accion)
+    if len(txt) > SMS_MAX:                                  # no cabe: la acción se queda con su primera frase
+        accion = accion.split(",")[0]; txt = armar(sector, accion)
+    while len(txt) > SMS_MAX and len(sector) > 8:           # todavía no cabe: se abrevia el nombre del sector
+        sector = sector[:-2].rstrip(); txt = armar(sector + ".", accion)
+    return txt if len(txt) <= SMS_MAX else txt[:SMS_MAX].rsplit(" ", 1)[0]
+
+
 # Titular corto, pasos y texto para leer en voz alta: lo que ve y escucha el agricultor en la pantalla principal.
 TITULARES = {
     ("cultivo", "rojo"): ("Helada en tu chacra", "Protege tu {cultivo} antes de las {hora_limite}"),
@@ -226,6 +329,29 @@ PASOS = {
     ("ganado", "rojo"): [("🏠", "Guarda las crías en el cobertizo"), ("🌾", "Ponles cama seca"), ("💨", "Tapa las corrientes de aire")],
     ("ganado", "ambar"): [("🏠", "Acerca las crías al cobertizo"), ("🌾", "Ten lista la cama seca")],
 }
+
+
+# Plan de acción: las mismas prácticas de PASOS, separadas en qué hacer y cuándo. "clave" identifica la práctica en los
+# reportes "Ya lo hice" que le llegan al municipio; "icono" es el nombre del dibujo en app/web/iconos.svg.
+# cuando: "limite" = antes de la hora límite de la alerta · cualquier otro texto se muestra tal cual.
+PLAN = {
+    ("cultivo", "rojo"): [("riego", "gota", "Riega la chacra", "por la tarde"),
+                          ("cobertura", "manta", "Cubre los surcos con paja o manta", "limite")],
+    ("cultivo", "ambar"): [("alistar", "manta", "Ten lista la paja o la manta", "limite"),
+                           ("revisar", "reloj", "Vuelve a mirar la alerta", "a las 6 p. m.")],
+    ("ganado", "rojo"): [("cobertizo", "cobertizo", "Guarda las crías en el cobertizo", "limite"),
+                         ("cama", "paja", "Ponles cama seca", "limite"),
+                         ("corrientes", "viento", "Tapa las corrientes de aire", "limite")],
+    ("ganado", "ambar"): [("acercar", "cobertizo", "Acerca las crías al cobertizo", "limite"),
+                          ("alistar_cama", "paja", "Ten lista la cama seca", "limite")],
+}
+
+
+def plan(e):
+    """Las prácticas de esta noche con su hora: [{clave, icono, texto, hora}]. Vacío si el semáforo está en verde."""
+    tipo = PERFILES[e["perfil"]]["tipo"]
+    return [dict(clave=c, icono=i, texto=t, hora=f"antes de las {hora_12(e['limite'])}" if h == "limite" else h)
+            for c, i, t, h in PLAN.get((tipo, e["color"]), [])]
 
 
 def titular(e):
@@ -300,6 +426,33 @@ def leer_reportes(ruta=REPORTES):
     if not ruta.exists(): return []
     with open(ruta, encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+# "Ya lo hice": cada práctica del plan que el agricultor marca. Es una bitácora: la última fila de cada práctica manda,
+# así que desmarcar agrega una fila con hecho = "no". Se guarda aparte de los reportes "¿heló?" para no tocar ese archivo.
+CAMPOS_ACCION = ["registrado", "noche", "sector", "provincia", "perfil", "fase", "accion", "texto", "hecho", "color", "origen"]
+
+
+def guardar_accion(e, noche, accion, hecho=True, origen="usuario", ruta=None):
+    """Registra una práctica del plan de esta evaluación. Falla si esa práctica no está en el plan de esta noche."""
+    paso = next((x for x in plan(e) if x["clave"] == accion), None)
+    if paso is None: raise ValueError(f"'{accion}' no está en el plan de esta noche")
+    ruta = Path(ruta or ACCIONES_HECHAS); ruta.parent.mkdir(parents=True, exist_ok=True); nuevo = not ruta.exists()
+    with open(ruta, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CAMPOS_ACCION)
+        if nuevo: w.writeheader()
+        w.writerow(dict(registrado=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), noche=str(noche), sector=e["sector"], provincia=e["provincia"],
+                        perfil=e["perfil"], fase=e["fase"], accion=accion, texto=paso["texto"], hecho="sí" if hecho else "no",
+                        color=e["color"], origen=origen))
+
+
+def leer_acciones(ruta=None):
+    """Las prácticas que siguen marcadas como hechas, de la más antigua a la más reciente."""
+    ruta = Path(ruta or ACCIONES_HECHAS)
+    if not ruta.exists(): return []
+    with open(ruta, encoding="utf-8") as f:
+        ultimo = {(r["noche"], r["sector"], r["perfil"], r["accion"]): r for r in csv.DictReader(f)}
+    return sorted((r for r in ultimo.values() if r["hecho"] == "sí"), key=lambda r: r["registrado"])
 
 
 def margen_sugerido(reportes, critico=-1.0, minimo=5):

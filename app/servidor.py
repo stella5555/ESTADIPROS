@@ -9,6 +9,7 @@ Solo usa la biblioteca estándar de Python. Sirve la interfaz (app/web/) y tres 
   /api/datos     GFS de Open-Meteo -> modelo final de Kaggle -> capa de decisión (app/heladas.py), por noche
   /api/punto     la misma evaluación para cualquier celda de 3 km (cuando el usuario toca su chacra en el relieve)
   /api/reporte   guarda el reporte "¿heló?" del agricultor · /api/reportes los lista para el municipio
+  /api/accion    guarda un "Ya lo hice" del plan de acción · /api/campo junta reportes y acciones para el municipio
 """
 import argparse
 import gzip
@@ -36,7 +37,9 @@ MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto
 EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱", "floracion": "🌸", "fructificacion": "🧺",
           "recien_nacidas": "🍼", "destetadas": "🐑"}
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".svg": "image/svg+xml", ".png": "image/png", ".mp3": "audio/mpeg", ".json": "application/json; charset=utf-8", ".ico": "image/x-icon"}
+         ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".mp3": "audio/mpeg",
+         ".json": "application/json; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
+API = 2          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
 
 SECTORES = H.cargar_sectores()
 STATIC = dict(np.load(RAIZ / "data" / "static.npz"))
@@ -71,10 +74,19 @@ def malla():
                                   fases=[dict(clave=f, nombre=v["nombre"], emoji=EMOJIS[f], critico=v["critico"], fuerte=v["fuerte"]) for f, v in d["fases"].items()])
                           for p, d in H.PERFILES.items()},
                 calibracion=H.CALIBRACION, quechua_revisado=bool(H.MENSAJES.get("quechua_revisado")),
-                margen_hoja=H.MARGEN_HOJA["cultivo"], caso_real=CASO_REAL, modelo=CONFIG.stem)
+                margen_hoja=H.MARGEN_HOJA["cultivo"], caso_real=CASO_REAL, modelo=CONFIG.stem, api=API, sms_max=H.SMS_MAX,
+                # Celdas del GFS (27 km) para dibujarlas sobre el mapa, y los dibujos que hay en app/web/assets/
+                gfs_lats=[round(float(v), 4) for v in STATIC["gfs_lats"]], gfs_lons=[round(float(v), 4) for v in STATIC["gfs_lons"]],
+                assets=sorted(p.name for p in (WEB / "assets").glob("*") if p.is_file()) if (WEB / "assets").is_dir() else [])
 
 
-def _compacto(e, s, cuando):
+def _tendencia(por_noche, etiqueta):
+    """La misma evaluación en las noches vecinas, en corto: [{k: fecha, n: etiqueta, c: color, v: mínima, p: riesgo %}]."""
+    return [dict(k=str(n), n=etiqueta(n), c=e["color"], v=round(e["valor_min"], 1), p=min(99, round(100 * e["prob"])))
+            for n, e in sorted(por_noche.items())]
+
+
+def _compacto(e, s, cuando, tend=None):
     p = H.PERFILES[e["perfil"]]; serie = e["serie_st"] if p["variable"] == "sensacion" else e["serie_T"]
     t, o = H.titular(e); r1 = lambda v: round(float(v), 1)
     return dict(c=e["color"], p=min(99, round(100 * e["prob"])), nivel=H.nivel_riesgo(e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]), rh=round(e["rh"]),
@@ -84,6 +96,10 @@ def _compacto(e, s, cuando):
                 rhs=[round(float(x)) for x in e["serie_rh"]], titulo=t, orden=o,
                 cs="".join(c[0] for c in e["color_hora"]), cg="".join(c[0] for c in e["color_hora_gfs"]),   # color de cada hora: r, a o v
                 pasos=[list(x) for x in H.PASOS.get((p["tipo"], e["color"]), [])],
+                # Rediseño v2: duración del riesgo, horas bajo 0 °C, tipo de helada, plan con hora, SMS y noches vecinas
+                ini=H.hora_12(e["inicio"]), fin=H.hora_12(e["fin"]), hr=e["horas_riesgo"], h0=e["horas_bajo_0"],
+                tipo=e["tipo_helada"], pe=r1(e["punto_escarcha"]), rhf=round(e["rh_fria"]),
+                plan=H.plan(e), sms=dict(es=H.sms(e, "es"), qu=H.sms(e, "qu")), tend=tend or [],
                 msg=dict(es=H.mensaje(e, "es"), qu=H.mensaje(e, "qu")), voz=H.texto_voz(e, cuando), porque=H.explicar(e, DEM, s))
 
 
@@ -95,14 +111,20 @@ def _armar(modo, fecha, d):
     else:
         claves = [n for n in N if -1 <= (n - hoy).days <= 1]
         nombre = lambda n: {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche"}[(n - hoy).days]
+    # Tendencia: cada sector se evalúa también en la noche anterior y en la siguiente (en vivo ya vienen las tres).
+    vecinas = sorted(n for n in N if any(abs((n - c).days) <= 1 for c in claves))
+    E = {n: {(p, f): [H.evaluar(Y, G, times, N[n], s, p, f) for s in SECTORES] for p, f in COMBOS} for n in vecinas}
+    etiqueta = ((lambda n: f"{n.day} {MESES[n.month - 1][:3]}") if modo == "caso"
+                else (lambda n: {-1: "Anoche", 0: "Hoy", 1: "Mañana"}.get((n - hoy).days, f"{n.day}/{n.month}")))
     out = []
     for n in claves:
-        idx = N[n]; cuando = nombre(n)
+        idx = N[n]; cuando = nombre(n); cerca = [m for m in vecinas if abs((m - n).days) <= 1]
         T = Y[idx, ..., 1] - 273.15 - SESGO[None]; Tg = G[idx, ..., 1] - 273.15
         ev, muni = {}, {}
         for p, f in COMBOS:
-            es = [H.evaluar(Y, G, times, idx, s, p, f) for s in SECTORES]
-            ev[f"{p}|{f}"] = [_compacto(e, s, cuando) for e, s in zip(es, SECTORES)]
+            es = E[n][(p, f)]
+            ev[f"{p}|{f}"] = [_compacto(e, s, cuando, _tendencia({m: E[m][(p, f)][k] for m in cerca}, etiqueta))
+                              for k, (e, s) in enumerate(zip(es, SECTORES))]
             muni[f"{p}|{f}"] = H.mensaje_municipio(sorted(es, key=lambda e: (-round(e["prob"], 3), e["valor_min"])), n)
         out.append(dict(clave=str(n), nombre=cuando, corta=f"{H.DIAS[n.weekday()]} {n.day}/{n.month}", relativa=(n - hoy).days if modo == "vivo" else None,
                         horas=[H.hora_12(H.hora_lima(times[q])) for q in idx],
@@ -146,10 +168,15 @@ def lugar(fila, columna):
 def punto(q):
     """Evaluación de una celda elegida en el relieve, para todos los perfiles y todas las noches del modo."""
     d, N = _crudo(q.get("modo"), q.get("fecha")); s = lugar(q["fila"], q["columna"]); hoy = ahora_lima().date(); ev = {}
-    for clave, idx in N.items():
-        n = datetime.strptime(clave, "%Y-%m-%d").date()
+    caso = q.get("modo") == "caso"; dia = lambda clave: datetime.strptime(clave, "%Y-%m-%d").date()
+    etiqueta = ((lambda n: f"{n.day} {MESES[n.month - 1][:3]}") if caso
+                else (lambda n: {-1: "Anoche", 0: "Hoy", 1: "Mañana"}.get((n - hoy).days, f"{n.day}/{n.month}")))
+    E = {clave: {(p, f): H.evaluar(d["Y"], d["G"], d["times"], idx, s, p, f) for p, f in COMBOS} for clave, idx in N.items()}
+    for clave in N:
+        n = dia(clave); cerca = [c for c in N if abs((dia(c) - n).days) <= 1]
         cuando = {-1: "Anoche", 0: "Esta noche", 1: "Mañana en la noche"}.get((n - hoy).days, "Esa noche")
-        ev[clave] = {f"{p}|{f}": _compacto(H.evaluar(d["Y"], d["G"], d["times"], idx, s, p, f), s, cuando) for p, f in COMBOS}
+        ev[clave] = {f"{p}|{f}": _compacto(E[clave][(p, f)], s, cuando, _tendencia({dia(c): E[c][(p, f)] for c in cerca}, etiqueta))
+                     for p, f in COMBOS}
     return dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"],
                 lat=round(s["lat"], 3), lon=round(s["lon"], 3), ev=ev)
 
@@ -171,6 +198,26 @@ def guardar_reporte(r):
 def leer_reportes(noche=None):
     with _candado_rep:
         return [r for r in H.leer_reportes() if not noche or r["noche"] == noche]
+
+
+def campo(noche=None):
+    """Lo que llega del campo para una noche: reportes "¿heló?" y prácticas marcadas como hechas, con la hora del servidor."""
+    with _candado_rep:
+        return dict(reportes=[r for r in H.leer_reportes() if not noche or r["noche"] == noche],
+                    acciones=[a for a in H.leer_acciones() if not noche or a["noche"] == noche],
+                    ahora=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+
+def guardar_accion(r):
+    """Un "Ya lo hice" del plan: se evalúa otra vez el lugar para guardar la práctica con el color de esa noche."""
+    d, N = _crudo(r.get("modo"), r.get("fecha"))
+    s = lugar(r["fila"], r["columna"]) if r.get("fila") is not None and r.get("columna") is not None else SECTORES[int(r["sector"])]
+    noche = str(r["noche"]); idx = N.get(noche)
+    if idx is None: raise ValueError("esa noche no está en el pronóstico")
+    e = H.evaluar(d["Y"], d["G"], d["times"], idx, s, r["perfil"], r["fase"])
+    with _candado_rep:
+        H.guardar_accion(e, noche, str(r["accion"]), hecho=r.get("hecho", True) is not False)
+    return campo(noche)
 
 
 class Manejador(BaseHTTPRequestHandler):
@@ -199,6 +246,7 @@ class Manejador(BaseHTTPRequestHandler):
             if u.path == "/api/punto": return self._json(punto(q))
             if u.path == "/api/reportes":
                 return self._json(leer_reportes(q.get("noche")))
+            if u.path == "/api/campo": return self._json(campo(q.get("noche")))
             ruta = (WEB / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))).resolve()
             if WEB.resolve() not in ruta.parents or not ruta.is_file(): return self._json(dict(error="no existe"), 404)
             return self._enviar(ruta.read_bytes(), TIPOS.get(ruta.suffix, "application/octet-stream"))
@@ -211,6 +259,8 @@ class Manejador(BaseHTTPRequestHandler):
             cuerpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)) or 0) or b"{}")
             if urlparse(self.path).path == "/api/reporte":
                 return self._json(dict(ok=True, reportes=guardar_reporte(cuerpo)))
+            if urlparse(self.path).path == "/api/accion":
+                return self._json(dict(ok=True, **guardar_accion(cuerpo)))
             return self._json(dict(error="no existe"), 404)
         except Exception as ex:
             print("Error:", repr(ex), flush=True)
