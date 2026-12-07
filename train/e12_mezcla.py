@@ -16,6 +16,7 @@ Piezas:
 Uso:
   python train/e12_mezcla.py --solo-ridge        # calcula y guarda los ridges (data/subs/e12_ridges.npz)
   python train/e12_mezcla.py --v6 data/kaggle_v6 --v7 data/kaggle_v7   # mezcla y submission E12_mezcla.csv
+  python train/e12_mezcla.py --final data/kaggle_final --nombre E16_mezcla   # suma las redes del entrenamiento final
   python train/e12_mezcla.py --piezas red_anom,rid_anom_rbf,rid_anom_lin --nombre E12_soloanom
                                                  # misma receta sin las piezas 'res' (para comparar con E11)
 Guarda también {nombre}_val.npy (la mezcla en la validación normal), que usa app/calibrar.py.
@@ -130,6 +131,7 @@ def main():
     ap.add_argument("--recalcular", action="store_true")
     ap.add_argument("--piezas", default="")          # lista separada por comas; vacío = todas
     ap.add_argument("--nombre", default="E12_mezcla")
+    ap.add_argument("--final", default="")           # carpeta con las salidas del entrenamiento final (kaggle_plan_final de e2_train.py)
     a = ap.parse_args()
     if a.solo_ridge or a.recalcular or not os.path.exists(CACHE):
         piezas = ridges()
@@ -145,6 +147,13 @@ def main():
     piezas["red_res"] = (np.mean([ld(f"{a.v7}/{k}resval_s0_val.npy") for k in CFG], 0),
                          np.mean([ld(f"{a.v7}/{k}resgap_s0_val.npy") for k in CFG], 0),
                          np.mean([ld(f"{a.v7}/{k}resfull_s{s}_test.npy") for k in CFG for s in range(3)], 0))
+    if a.final:   # red_A = maestras (variantes de v10) · red_P = alumnas (además, pseudo-etiquetas)
+        import glob
+        for e in "AP":
+            f = [sorted(glob.glob(f"{a.final}/E?{e}{pat}.npy")) for pat in ("val_s?_val", "gap_s?_val", "full_s?_test")]
+            if all(f):
+                piezas[f"red_{e}"] = tuple(np.mean([ld(x) for x in g], 0) for g in f)
+                print(f"red_{e}: {len(f[0])} redes en validación normal, {len(f[1])} a 1 mes, {len(f[2])} en el test")
     if a.piezas: piezas = {n: piezas[n] for n in a.piezas.split(",")}
     nombres = list(piezas)
     for n in nombres:

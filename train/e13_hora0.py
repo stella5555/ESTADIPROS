@@ -64,6 +64,8 @@ def main():
     ap.add_argument("--out", default=E2.SUBS); ap.add_argument("--semillas", type=int, default=5)
     # Para poner el modelo de las 00 UTC encima de otra mezcla: --base es el prefijo de sus archivos _val.npy y _test.npy en --e11
     ap.add_argument("--base", default="E11_red_ridge"); ap.add_argument("--nombre", default="E13_hora0")
+    # Redes que se mezclan a las 00 UTC: "" = las de v6 · "P" = las alumnas del entrenamiento final (E7Pval_s0, E7Pfull_s0, ...)
+    ap.add_argument("--etapa", default="")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     tr = np.load(os.path.join(DATA, "train.npz")); te = np.load(os.path.join(DATA, "test.npz")); st = np.load(os.path.join(DATA, "static.npz"))
     X, Y, Xte = tr["X"].astype(np.float64), tr["Y"].astype(np.float64), te["X"].astype(np.float64)
@@ -83,7 +85,7 @@ def main():
     eleg = [min(op, key=lambda c: op[c][v]) for v in range(4)]
     Pd = np.stack([f(*eleg[v])[..., v] for v in range(4)], -1)
     en_val = np.isin(np.where(val)[0], ib)
-    Pnn = np.mean([np.load(os.path.join(a.nn, f"{k}val_s0_val.npy")).astype(np.float64) for k in CFG], 0)[en_val]
+    Pnn = np.mean([np.load(os.path.join(a.nn, f"{k}{a.etapa}val_s0_val.npy")).astype(np.float64) for k in CFG], 0)[en_val]
     ws = np.round(np.arange(0, 0.51, 0.05), 2)
     w = [float(min(ws, key=lambda p: rel0(p * Pnn + (1 - p) * Pd)[v])) for v in range(4)]
     P0 = np.stack([w[v] * Pnn[..., v] + (1 - w[v]) * Pd[..., v] for v in range(4)], -1)
@@ -104,15 +106,15 @@ def main():
     f = dedicado(X[ia], Y[ia], interp(X[ia], st), Xte[ib], interp(Xte[ib], st))
     Pd = np.stack([f(*eleg[v])[..., v] for v in range(4)], -1)
     red = os.path.join(a.nn, "E6789_red_v6_test.npy")
-    Pnt = (np.load(red).astype(np.float64) if os.path.exists(red) else
-           np.mean([np.load(os.path.join(a.nn, f"{k}full_s{s}_test.npy")).astype(np.float64) for k in CFG for s in range(a.semillas)], 0))[ib]
+    Pnt = (np.load(red).astype(np.float64) if os.path.exists(red) and not a.etapa else
+           np.mean([np.load(os.path.join(a.nn, f"{k}{a.etapa}full_s{s}_test.npy")).astype(np.float64) for k in CFG for s in range(a.semillas)], 0))[ib]
     P = np.load(os.path.join(a.e11, f"{a.base}_test.npy")).astype(np.float64)
     antes = P[ib].copy()
     P[ib] = np.stack([w[v] * Pnt[..., v] + (1 - w[v]) * Pd[..., v] for v in range(4)], -1); P[..., 0] = np.clip(P[..., 0], 0, 100)
     print(f"test: {len(ib)} horas de las 00 UTC reemplazadas ({len(ia)} días de train) · cambio medio absoluto [RH T U V]:", np.abs(P[ib] - antes).mean((0, 1, 2)).round(2))
     E2.SUBS = a.out
     E2.write_sub(P.astype(np.float32), tte, a.nombre); np.save(os.path.join(a.out, f"{a.nombre}_test.npy"), P.astype(np.float32))
-    json.dump({"hora_utc": HORA, "ancho_rbf": ANCHO, "kernel": [k for k, _ in eleg], "lambda_rel": [l for _, l in eleg], "peso_redes": w,
+    json.dump({"etapa": a.etapa, "hora_utc": HORA, "ancho_rbf": ANCHO, "kernel": [k for k, _ in eleg], "lambda_rel": [l for _, l in eleg], "peso_redes": w,
                "val_e11": float(s11[0]), "val_e13": float(s13[0]), "val_e11_cada3h": float(k11[0]), "val_e13_cada3h": float(k13[0])},
               open(os.path.join(a.out, "E13_config.json" if a.nombre == "E13_hora0" else f"{a.nombre}_config.json"), "w"), indent=1)
 
