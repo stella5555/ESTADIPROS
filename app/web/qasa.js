@@ -349,8 +349,10 @@ async function cargarDatos() {
     const r = await fetch('/api/datos?modo=' + S.modo), d = await r.json();
     if (!r.ok || d.error) throw new Error(d.error || 'sin respuesta');
     if (!d.noches.length) throw new Error('el pronóstico no trae una noche completa');
-    S.datos = d; S.noche = Math.max(0, d.noches.findIndex(n => n.relativa === 0));
-    if (S.punto) await traerPunto(S.punto.fila, S.punto.columna);
+    /* El punto elegido se vuelve a pedir ANTES de cambiar de datos: si no, por unos cuadros el relieve buscaba
+       las noches nuevas en el punto viejo y fallaba. Si no llega, se vuelve al sector. */
+    const punto = S.punto ? await pedirPunto(S.punto.fila, S.punto.columna).catch(() => null) : null;
+    S.datos = d; S.punto = punto; S.noche = Math.max(0, d.noches.findIndex(n => n.relativa === 0));
     c.classList.add('oculto'); $('#tiempo').classList.remove('oculto'); $('#leyenda').classList.remove('oculto');
     sincronizarFuente(); encuadrar(); alCambiarNoche();
   } catch (e) {
@@ -397,12 +399,13 @@ function avanzar(ms) {
 }
 
 function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); if (nocheActual()) ponerHora(S.hora); }
-async function traerPunto(fila, columna) {
+async function pedirPunto(fila, columna) {
   const m = S.malla, r = await fetch(`/api/punto?modo=${S.modo}&fila=${fila}&columna=${columna}`), p = await r.json();
   if (!r.ok || p.error) throw new Error(p.error || 'sin respuesta');
   p.x = (p.columna / (m.columnas - 1) - 0.5) * ANCHO; p.y = (p.fila / (m.filas - 1) - 0.5) * LARGO; p.z = m.dem[p.fila * m.columnas + p.columna] / 1000 * EXAG;
-  S.punto = p;
+  return p;
 }
+async function traerPunto(fila, columna) { S.punto = await pedirPunto(fila, columna); }
 async function elegirPunto(fila, columna) {
   try { await traerPunto(fila, columna); } catch (e) { return aviso('No se pudo leer ese punto. Inténtalo otra vez.'); }
   recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); ponerHora(S.hora);
