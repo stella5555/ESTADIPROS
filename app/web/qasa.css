@@ -153,7 +153,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .subtab-panel { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 13px; padding: 9px 10px; }
 
 .tira { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; position: relative; }
-.tira button { padding: 0; border-radius: 6px; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; color: #06101f; border: 2px solid transparent; }
+.tira-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 0.74rem; color: var(--tenue); }
+.tira-cab b { color: var(--tinta); }
+.tira button { padding: 0; border-radius: 6px; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 0.63rem; font-weight: 700; color: #06101f; border: 2px solid transparent; }
 .tira button.ahora { border-color: #fff; transform: translateY(-2px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
 .tira-horas { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; margin-top: 3px; font-size: 0.62rem; color: var(--tenue); text-align: center; }
 .tira-nota { font-size: 0.75rem; color: var(--tenue); margin: 6px 0 0; }
@@ -270,5 +272,6 @@ h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; colo
   .tiempo .segmento { display: none; }
   .reloj { min-width: 84px; }
   .leyenda { top: 96px; right: 10px; } .leyenda .gesto { display: none; }
+  .tira button { font-size: 0.54rem; }
   .cargando { bottom: calc(64vh + 70px); }
 }

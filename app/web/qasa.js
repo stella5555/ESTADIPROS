@@ -10,6 +10,8 @@ const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const limita = (x, a, b) => Math.max(a, Math.min(b, x));
 const COLOR = { rojo: '#ff5d52', ambar: '#ffb224', verde: '#3fd08a' };
 const ETIQ = { rojo: 'ROJO · protege hoy', ambar: 'ÁMBAR · prepárate', verde: 'VERDE · sin helada' };
+const nivelRiesgo = e => (e && e.nivel) || (e && e.p >= 75 ? 'Muy alto' : e && e.p >= 50 ? 'Alto' : e && e.p >= 15 ? 'Medio' : 'Bajo');
+const nivelPorPct = p => (p >= 75 ? 'Muy alto' : p >= 50 ? 'Alto' : p >= 15 ? 'Medio' : 'Bajo');
 
 const Q = new URLSearchParams(location.search);
 const guardado = (() => { try { return JSON.parse(localStorage.getItem('qasa') || '{}'); } catch (e) { return {}; } })();
@@ -367,8 +369,10 @@ async function cargarReportes() {
 function ponerHora(h) {
   const n = nocheActual(); if (!n) return;
   S.hora = limita(h, 0, n.horas.length - 1); $('#deslizador').value = Math.round(S.hora);
-  const k = Math.round(S.hora), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  const k = limita(Math.round(S.hora), 0, n.horas.length - 1), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
   $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C · ' + lugar().nombre;
+  const exacto = $('#tiraExacto');
+  if (exacto) exacto.textContent = `${n.horas[k]} · ${num(serie[k])} °C`;
   document.querySelectorAll('.tira button').forEach((b, i) => b.classList.toggle('ahora', i === k));
   const osc = oscuridad(), mez = (a, b) => 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * osc)).join(',') + ')';
   const amanece = S.hora > n.horas.length / 2, st = document.body.style;
@@ -404,14 +408,13 @@ async function elegirPunto(fila, columna) {
 function actualizarChacraHora() {
   const svg = $('#chacra-svg'), n = nocheActual(), e = evaluacion();
   if (!svg || !n || !e) return;
-  const H = Math.max(1, n.horas.length - 1), f = limita(S.hora / H, 0, 1), k = Math.round(S.hora);
+  const H = Math.max(1, n.horas.length - 1), f = limita(S.hora / H, 0, 1), k = limita(Math.round(S.hora), 0, n.horas.length - 1);
   const lx = 48 + 364 * f, ly = 96 - 124 * f * (1 - f);
   const luna = $('#luna-grupo', svg);
   if (luna) luna.setAttribute('transform', `translate(${lx.toFixed(1)}, ${ly.toFixed(1)})`);
 
   const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
-  const h0 = Math.min(Math.floor(S.hora), serie.length - 1), h1 = Math.min(h0 + 1, serie.length - 1), fr = S.hora - h0;
-  const valorHora = serie[h0] + (serie[h1] - serie[h0]) * fr;
+  const valorHora = serie[k];
   const protegido = estaProtegido(), esGanado = perfilActual().tipo === 'ganado';
   const helando = !esGanado && valorHora <= e.umbral && !protegido;
 
@@ -568,13 +571,13 @@ function subtabContenido(e, n, p, f, ganado) {
   const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
   const tira = serie.map((v, i) => {
     const col = v <= u ? COLOR.rojo : v <= u + e.sigma ? COLOR.ambar : `rgba(63,208,138,${limita(0.95 - (v - u) * 0.06, 0.35, 0.95)})`;
-    return `<button data-hora="${i}" class="${i === k ? 'ahora' : ''}" style="background:${col}" title="${n.horas[i]}: ${num(v)} °C">${num(v, 0)}°</button>`;
+    return `<button data-hora="${i}" class="${i === k ? 'ahora' : ''}" style="background:${col}" title="${n.horas[i]}: ${num(v)} °C">${num(v)}</button>`;
   }).join('');
   const horas = n.horas.map((h, i) => `<span>${i % 2 ? '' : h.replace(' a. m.', 'a').replace(' p. m.', 'p')}</span>`).join('');
   const nota = ganado
     ? `Para las crías usamos sensación térmica (temperatura + viento). Avisamos desde ${num(u, 0)} °C.`
     : `Tu ${p.nombre.toLowerCase()} (${f.nombre.toLowerCase()}) se daña desde ${num(e.critico, 0)} °C. Avisamos desde ${num(u, 0)} °C por el enfriamiento de la hoja.`;
-  return `<div class="tira">${tira}</div><div class="tira-horas">${horas}</div><p class="tira-nota">${esc(nota)}</p>`;
+  return `<div class="tira-cab"><span>Hora a hora (°C)</span><b id="tiraExacto">${esc(n.horas[k])} · ${num(serie[k])} °C</b></div><div class="tira">${tira}</div><div class="tira-horas">${horas}</div><p class="tira-nota">${esc(nota)}</p>`;
 }
 
 function pintarChacra() {
@@ -622,7 +625,7 @@ function pintarChacra() {
     <div class="datos-mini">
       <div class="dato"><b>${num(ganado ? e.st : e.tmin)} °C</b><span>${ganado ? 'sensación mínima' : 'mínima noche'}</span></div>
       <div class="dato"><b>${esc(e.hmin)}</b><span>hora más fría</span></div>
-      <div class="dato"><b>${e.p} %</b><span>riesgo de daño</span></div>
+      <div class="dato"><b>${esc(nivelRiesgo(e))}</b><span>riesgo de daño</span></div>
     </div>
 
     <div class="subtabs" role="tablist">
@@ -647,7 +650,7 @@ function pintarMuni() {
     const e = evs[k], s = ss[k], ganado = perfilActual().tipo === 'ganado', nrep = S.reportes.filter(r => r.sector === s.nombre).length;
     return `<li class="${e.c} ${!S.punto && k === S.sector ? 'sel' : ''}" data-sector="${k}"><span class="n">${i + 1}</span>
       <span class="nom"><b>${esc(s.nombre)}${nrep ? ' · 📝' + nrep : ''}</b><span>${esc(s.provincia)} · ${miles(s.altura)} m</span></span>
-      <span class="val">${num(ganado ? e.st : e.tmin)} °C<span>${e.p} % · ${esc(e.hmin)}</span></span></li>`;
+      <span class="val">${num(ganado ? e.st : e.tmin)} °C<span>${esc(nivelRiesgo(e))} · ${esc(e.hmin)}</span></span></li>`;
   }).join('');
   const reps = S.reportes.length
     ? S.reportes.slice().reverse().map(r => {
@@ -672,14 +675,14 @@ function pintarMuni() {
 /* Regla de costo y pérdida: conviene proteger cuando el riesgo supera costo / pérdida. */
 function conviene() {
   const c = $('#conviene'), e = evaluacion(); if (!c || !e) return;
-  const C = Math.max(0, S.costo), L = Math.max(0, S.perdida), p = e.p / 100, espera = Math.round(p * L);
+  const C = Math.max(0, S.costo), L = Math.max(0, S.perdida), p = limita(e.p, 0, 99) / 100, espera = Math.round(p * L);
   if (!L) { c.textContent = 'Escribe cuánto perderías si la helada daña lo que cuidas.'; return; }
-  const desde = Math.min(100, Math.ceil(100 * C / L));
-  const calma = e.c === 'verde', cuenta = `Con ${e.p} % de riesgo, no proteger te cuesta en promedio S/ ${miles(espera)} y proteger, S/ ${miles(C)}.`;
+  const desde = Math.min(99, Math.ceil(100 * C / L));
+  const calma = e.c === 'verde', nv = nivelRiesgo(e).toLowerCase(), cuenta = `Con riesgo ${nv}, no proteger te cuesta en promedio S/ ${miles(espera)} y proteger, S/ ${miles(C)}.`;
   c.innerHTML = espera > C
     ? (calma ? `<b>Con tus números, igual conviene.</b> El riesgo es bajo, pero perderías mucho. ${cuenta}` : `<b>✅ Sí te conviene.</b> ${cuenta}`)
     : (calma ? `<b>Hoy no hace falta.</b> ${cuenta}` : `<b>Proteger todo te sale caro.</b> ${cuenta} Protege primero lo más valioso.`);
-  c.innerHTML += ` <span>Con tus números, conviene proteger desde ${desde} % de riesgo.</span>`;
+  c.innerHTML += ` <span>Con tus números, conviene proteger desde riesgo ${nivelPorPct(desde).toLowerCase()}.</span>`;
 }
 document.addEventListener('input', ev => {
   if (ev.target.id !== 'costo' && ev.target.id !== 'perdida') return;
@@ -693,8 +696,10 @@ function pintar() {
   $('#panel').scrollTop = y; ponerHoraSinColor(); conviene(); actualizarChacraHora();
 }
 function ponerHoraSinColor() {
-  const n = nocheActual(), k = Math.round(S.hora), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
+  const n = nocheActual(), k = limita(Math.round(S.hora), 0, n.horas.length - 1), e = evaluacion(), serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie;
   $('#relojHora').textContent = n.horas[k]; $('#relojDato').textContent = num(serie[k]) + ' °C · ' + lugar().nombre;
+  const exacto = $('#tiraExacto');
+  if (exacto) exacto.textContent = `${n.horas[k]} · ${num(serie[k])} °C`;
 }
 
 /* ------------------------------------------------------------------ voz */
@@ -825,6 +830,7 @@ function modalInfo() {
       <li><b>Lee el pronóstico global de hoy</b> (GFS, de Open-Meteo). Sus celdas miden 27 km: da una sola cifra para el valle, la puna y el nevado.</li>
       <li><b>Nuestro modelo de la competencia</b> lo convierte en un mapa de 3 km de temperatura, humedad y viento. Es el relieve que ves en pantalla.</li>
       <li><b>Compara la mínima de tu sector</b> con el umbral de tu cultivo y su etapa, o con la sensación de frío para las crías.</li>
+      <li><b>Regla del semáforo:</b> usando el error del modelo (±${num(c.sigma)} °C), calculamos el riesgo de bajar del umbral. <b>Rojo</b> = riesgo <b>Muy alto</b> (≥ 75 %); <b>Ámbar</b> = riesgo <b>Alto</b> (50–74 %) o <b>Medio</b> (15–49 %); <b>Verde</b> = riesgo <b>Bajo</b> (&lt; 15 %). La palabra “HELADA” solo aparece si la mínima del aire es ≤ 0 °C; entre 0 °C y el umbral avisamos “riesgo de helada en la hoja”.</li>
       <li><b>Te da una orden con hora</b>, y al municipio, el orden para repartir la ayuda.</li>
     </ol>
     ${a ? `<div class="tres">
@@ -849,7 +855,7 @@ document.addEventListener('click', async ev => {
   if (d.a === 'saltar-tutorial') { detenerTutorial(true); return; }
   detenerTutorial(false);
   if (d.v) { S.vista = d.v; document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x === b)); detenerVoz(); pintar(); cargarReportes(); }
-  else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; sincronizarFuente(); ponerHora(S.hora); }
+  else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; sincronizarFuente(); pintar(); ponerHora(S.hora); }
   else if (d.a === 'sector') modalSector();
   else if (d.a === 'perfil') modalPerfil();
   else if (d.a === 'escalar') modalEscalar();

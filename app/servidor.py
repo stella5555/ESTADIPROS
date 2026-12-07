@@ -76,7 +76,7 @@ def malla():
 def _compacto(e, s, cuando):
     p = H.PERFILES[e["perfil"]]; serie = e["serie_st"] if p["variable"] == "sensacion" else e["serie_T"]
     t, o = H.titular(e); r1 = lambda v: round(float(v), 1)
-    return dict(c=e["color"], p=round(100 * e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]), rh=round(e["rh"]),
+    return dict(c=e["color"], p=min(99, round(100 * e["prob"])), nivel=H.nivel_riesgo(e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]), rh=round(e["rh"]),
                 hmin=H.hora_12(e["hora_min"]), kmin=int(np.argmin(serie)), lim=H.hora_12(e["limite"]), lim_iso=e["limite"].isoformat(),
                 gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]),
                 serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], vientos=[round(float(x)) for x in e["serie_viento"]],

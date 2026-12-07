@@ -42,7 +42,14 @@ PERFILES = {
 # La helada sobre la hoja suele ser más fría que el aire a 2 m, que es lo que predice el modelo.
 # Este margen (°C) se suma al umbral del cultivo. Es un supuesto del equipo y es lo que se calibra con los reportes.
 MARGEN_HOJA = {"cultivo": 2.0, "ganado": 0.0}
-P_ROJO, P_AMBAR = 0.50, 0.15
+P_ROJO, P_ALTO, P_AMBAR = 0.75, 0.50, 0.15
+
+
+def nivel_riesgo(prob):
+    if prob >= P_ROJO: return "Muy alto"
+    if prob >= P_ALTO: return "Alto"
+    if prob >= P_AMBAR: return "Medio"
+    return "Bajo"
 ACCIONES = {
     ("cultivo", "rojo"): "riega la chacra por la tarde y cubre los surcos con paja o manta",
     ("cultivo", "ambar"): "ten lista la paja o la manta y vuelve a revisar la alerta a las 6 p. m.",
@@ -175,10 +182,16 @@ def _num(x):
 
 def mensaje(e, idioma="es"):
     p = PERFILES[e["perfil"]]; tipo = p["tipo"]
-    plantilla = MENSAJES[idioma][f"{tipo}_{e['color']}"]
+    clave = f"{tipo}_{e['color']}"
+    if tipo == "cultivo" and e["color"] in ("rojo", "ambar") and e["tmin"] > 0:
+        clave_hoja = f"{clave}_hoja"
+        if clave_hoja in MENSAJES[idioma]:
+            clave = clave_hoja
+    plantilla = MENSAJES[idioma][clave]
     accion = MENSAJES[idioma].get(f"accion_{tipo}_{e['color']}", ACCIONES.get((tipo, e["color"]), ""))
     return plantilla.format(emoji=EMOJI[e["color"]], sector=e["sector"], tmin=_num(e["tmin"]), st=_num(e["st_min"]),
-                            hora_min=hora_12(e["hora_min"]), hora_limite=hora_12(e["limite"]), prob=round(100 * e["prob"]),
+                            hora_min=hora_12(e["hora_min"]), hora_limite=hora_12(e["limite"]), prob=min(99, round(100 * e["prob"])),
+                            nivel=nivel_riesgo(e["prob"]).lower(),
                             cultivo=p["nombre"].lower(), fase=p["fases"][e["fase"]]["nombre"].lower(), critico=_num(e["critico"]),
                             viento=round(e["viento_kmh"]), accion=accion).replace("m..", "m.")
 
@@ -186,7 +199,9 @@ def mensaje(e, idioma="es"):
 # Titular corto, pasos y texto para leer en voz alta: lo que ve y escucha el agricultor en la pantalla principal.
 TITULARES = {
     ("cultivo", "rojo"): ("Helada en tu chacra", "Protege tu {cultivo} antes de las {hora_limite}"),
-    ("cultivo", "ambar"): ("Puede helar en tu chacra", "Ten lista la paja o la manta antes de las {hora_limite}"),
+    ("cultivo", "rojo_hoja"): ("Riesgo de helada en la hoja", "Protege tu {cultivo} antes de las {hora_limite}"),
+    ("cultivo", "ambar"): ("Puede haber helada en tu chacra", "Ten lista la paja o la manta antes de las {hora_limite}"),
+    ("cultivo", "ambar_hoja"): ("Riesgo de helada en la hoja", "Ten lista la paja o la manta antes de las {hora_limite}"),
     ("cultivo", "verde"): ("Sin helada en tu chacra", "Tu {cultivo} no necesita protección"),
     ("ganado", "rojo"): ("Frío peligroso para tus crías", "Guárdalas en el cobertizo antes de las {hora_limite}"),
     ("ganado", "ambar"): ("El frío puede afectar a tus crías", "Acércalas al cobertizo antes de las {hora_limite}"),
@@ -202,7 +217,10 @@ PASOS = {
 
 def titular(e):
     """(título, orden) en pocas palabras, para la tarjeta principal."""
-    p = PERFILES[e["perfil"]]; t, o = TITULARES[(p["tipo"], e["color"])]
+    p = PERFILES[e["perfil"]]; clave = e["color"]
+    if p["tipo"] == "cultivo" and clave in ("rojo", "ambar") and e["tmin"] > 0:
+        clave = f"{clave}_hoja"
+    t, o = TITULARES[(p["tipo"], clave)]
     return t, o.format(cultivo=p["nombre"].lower(), hora_limite=hora_12(e["limite"]))
 
 
