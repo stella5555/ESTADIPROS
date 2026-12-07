@@ -156,7 +156,7 @@ def main():
     ap.add_argument("--piezas", default="")          # lista separada por comas; vacío = todas
     ap.add_argument("--nombre", default="E12_mezcla")
     ap.add_argument("--pesos", action="store_true")  # ridges con un kernel por variable (pesos de train/e20_ridge_pesos.py, en la carpeta de salidas)
-    ap.add_argument("--final", default="")           # carpeta con las salidas del entrenamiento final (kaggle_plan_final de e2_train.py)
+    ap.add_argument("--final", default="")           # carpeta(s, separadas por comas) con las salidas del entrenamiento final y de la segunda ronda (planes final y r2 de e2_train.py)
     a = ap.parse_args()
     cache = CACHE.replace(".npz", "_w.npz") if a.pesos else CACHE
     if a.solo_ridge or a.recalcular or not os.path.exists(cache):
@@ -184,7 +184,7 @@ def main():
     if a.final:   # red_A = maestras (variantes de v10) · red_P = alumnas (pseudo-etiquetas de las maestras) · red_Q = alumnas de la mezcla
         import glob
         for e in "APQ":
-            f = [sorted(glob.glob(f"{a.final}/E?{e}{pat}.npy")) for pat in ("val_s?_val", "gap_s?_val", "full_s?_test")]
+            f = [sorted(x for d in a.final.split(",") for x in glob.glob(f"{d}/E?{e}{pat}.npy")) for pat in ("val_s?_val", "gap_s?_val", "full_s?_test")]
             if all(f):
                 piezas[f"red_{e}"] = tuple(np.mean([ld(x) for x in g], 0) for g in f)
                 print(f"red_{e}: {len(f[0])} redes en validación normal, {len(f[1])} a 1 mes, {len(f[2])} en el test")
