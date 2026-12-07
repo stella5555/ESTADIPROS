@@ -498,6 +498,15 @@ function enlazarEscenaChacra() {
   const svg = $('#chacra-svg'); if (!svg) return;
   const luna = $('#luna-grupo', svg), manta = $('#manta-drag', svg);
 
+  /* En celular el navegador no respeta touch-action en los <g> de un SVG: tomaba el gesto para desplazar el panel
+     y cortaba el arrastre a los pocos píxeles. Con esto el dedo arrastra la luna y la manta hasta el final. */
+  const sinDesplazar = ev => { if (ev.cancelable) ev.preventDefault(); };
+  for (const el of [luna, manta]) {
+    if (!el) continue;
+    el.addEventListener('touchstart', sinDesplazar, { passive: false });
+    el.addEventListener('touchmove', sinDesplazar, { passive: false });
+  }
+
   if (luna) {
     let arrastrandoLuna = false;
     luna.addEventListener('pointerdown', ev => {
