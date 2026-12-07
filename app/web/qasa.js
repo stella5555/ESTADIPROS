@@ -97,6 +97,9 @@ function zonaLibre() {
 }
 function encuadrar() {
   if (!T3.listo) return;
+  /* Se encuadra para la vista final, no para un instante del giro de entrada: si los datos llegaban durante el giro,
+     el valle quedaba más chico (70 % en celular) y descentrado. */
+  const azAhora = T3.az; if (T3.intro > 0 && T3.azFinal !== undefined) T3.az = T3.azFinal;
   angulos(); const z = zonaLibre(), g = { esc: T3.esc, zoom: T3.zoom, cx: T3.cx, cy: T3.cy };
   T3.esc = 1; T3.zoom = 1; T3.cx = 0; T3.cy = 0;
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
@@ -105,7 +108,7 @@ function encuadrar() {
   }
   T3.esc = Math.max(0.2, Math.min((z.x1 - z.x0) / (x1 - x0), (z.y1 - z.y0) / (y1 - y0)));
   T3.zoom = g.zoom; T3.cx = (z.x0 + z.x1) / 2 - (x0 + x1) / 2 * T3.esc; T3.cy = (z.y0 + z.y1) / 2 - (y0 + y1) / 2 * T3.esc;
-  T3.sucio = true;
+  T3.az = azAhora; angulos(); T3.sucio = true;
 }
 
 /* Luz de la noche: 0 = atardecer o amanecer, 1 = noche cerrada. */
