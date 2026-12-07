@@ -522,12 +522,41 @@ td.c-noche { white-space: nowrap; }
 .vacio-campo { color: var(--tenue); font-size: .89rem; padding: 8px 0 0; }
 @keyframes llegar { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
+/* ---------- Rancha de la papa */
+.espera { display: grid; justify-items: center; gap: 12px; padding: 32px 16px; border-radius: var(--radio); background: var(--sup); border: 1px solid var(--borde); text-align: center; }
+.espera p { max-width: 38ch; }
+.acum { position: relative; height: 22px; border-radius: 999px; background: var(--sup-2); overflow: hidden; }
+.acum i { position: absolute; left: 0; top: 0; bottom: 0; }
+.acum i.pron { background: repeating-linear-gradient(135deg, var(--tenue) 0 3px, transparent 3px 7px); }
+.acum i.hoy { background: var(--tinta); }
+.acum em { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--c-rojo); box-shadow: 0 0 0 1.5px var(--sup); }
+.acum-txt { font-size: .89rem; }
+.h-barra { fill: var(--borde-fuerte); }
+.h-barra.alta { fill: var(--acento); }
+.h-dia { stroke: var(--tenue); stroke-width: 1; stroke-dasharray: 3 3; }
+.g-eje.h-umbral { fill: var(--t-rojo); font-weight: 800; }
+.g-eje.h-medio { font-size: 10px; font-weight: 500; }
+.leyenda-g i.l-alta, .leyenda-g i.l-baja { width: 12px; height: 12px; border: 0; border-radius: 3px; background: var(--acento); }
+.leyenda-g i.l-baja { background: var(--borde-fuerte); margin-left: 10px; }
+.tabla-r { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.tabla-r th { padding: 4px 4px; text-align: right; vertical-align: bottom; color: var(--tenue); font-size: .7rem; font-weight: 800; line-height: 1.2; }
+.tabla-r td { padding: 7px 4px; text-align: right; border-top: 1px solid var(--borde); white-space: nowrap; }
+.tabla-r th:first-child, .tabla-r td:first-child { text-align: left; }
+.tabla-r tr.pasado td { color: var(--tenue); }
+.tabla-r tr.pron td:last-child { font-weight: 800; }
+.tabla-r tr.cruce td { color: var(--t-rojo); font-weight: 800; }
+.tabla-r tr.sep td { padding: 5px; background: var(--fondo); color: var(--tenue); font-size: .7rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
+.nota a { color: var(--acento); font-weight: 700; }
+.pantalla.rancha > .boton { width: 100%; }
+.c-rancha .chip { font-size: .74rem; padding: 3px 8px; white-space: nowrap; }
+.c-rancha .r-pre { display: none; }
+
 /* Municipio en celular: cada sector es una tarjeta con lo esencial; el resto está en su detalle. */
 @media (max-width: 719.98px) {
   .tabla, .tabla tbody { display: block; }
   .tabla thead { display: none; }
   .tabla tbody tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto;
-                    grid-template-areas: "n anexo anexo riesgo" "noche noche noche noche" "min min sens campo" "enviar enviar enviar enviar";
+                    grid-template-areas: "n anexo anexo riesgo" "noche noche noche noche" "min min sens campo" "rancha rancha rancha rancha" "enviar enviar enviar enviar";
                     align-items: center; gap: 8px 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--borde); }
   .tabla tbody tr.rojo { box-shadow: inset 5px 0 0 var(--c-rojo); }
   .tabla tbody tr.ambar { box-shadow: inset 5px 0 0 var(--c-ambar); }
@@ -547,7 +576,10 @@ td.c-noche { white-space: nowrap; }
   .c-enviar { grid-area: enviar; min-width: 0; }
   .c-campo { grid-area: campo; text-align: right; font-size: 0; }
   .c-campo .marca { font-size: .78rem; margin: 0 0 0 4px; }
-  .tabla.con-expo tbody tr:not(.grupo-fila) { grid-template-areas: "n anexo anexo riesgo" "noche noche noche noche" "min min sens campo" "expo expo expo expo" "enviar enviar enviar enviar"; }
+  .tabla.con-expo tbody tr:not(.grupo-fila) { grid-template-areas: "n anexo anexo riesgo" "noche noche noche noche" "min min sens campo" "rancha rancha rancha rancha" "expo expo expo expo" "enviar enviar enviar enviar"; }
+  .tabla td.c-rancha { grid-area: rancha; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: .8rem; color: var(--tenue); }
+  .c-rancha .r-pre { display: inline; }
+  .tabla td.c-rancha small { display: inline; font-size: inherit; }
   .c-expo { grid-area: expo; font-size: .8rem; color: var(--tenue); }
   .c-expo b { font-weight: 600; }
   .tabla td.c-expo small { display: inline; font-size: inherit; }
@@ -604,6 +636,8 @@ td.c-noche { white-space: nowrap; }
 .opciones.menu button { min-height: 56px; }
 .opciones.menu .ico { color: var(--acento); }
 .azulejos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.azulejos.uno { grid-template-columns: 1fr; }
+.azulejos.uno button { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px; }
 .azulejos button { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 104px; padding: 12px 6px; border-radius: var(--radio); border: 1px solid var(--borde-fuerte);
                    background: var(--sup-2); color: var(--tinta); font-size: .89rem; font-weight: 700; line-height: 1.15; }
 .azulejos button.on { background: var(--acento); color: var(--sobre-acento); border-color: transparent; }

@@ -1,5 +1,5 @@
 /* Qasa · Escudo contra Heladas · pantallas e interacción.
-   Los datos vienen de app/servidor.py (/api/malla, /api/datos, /api/punto, /api/reporte, /api/accion, /api/campo).
+   Los datos vienen de app/servidor.py (/api/malla, /api/datos, /api/punto, /api/reporte, /api/accion, /api/campo, /api/rancha).
    Los dibujos están en arte.js, el mapa en mapa.js y los colores en tema.css. Sin librerías. */
 'use strict';
 
@@ -20,6 +20,8 @@ const plano = t => String(t).replace(/\u00a0/g, ' ');
 const ICO_COLOR = { rojo: 'copo', ambar: 'alerta', verde: 'ok' };
 const NOMBRE_COLOR = { rojo: 'Rojo', ambar: 'Ámbar', verde: 'Verde' };
 const ICO_PERFIL = { papa: 'brote', maiz: 'maiz', crias: 'cria' };
+const ICO_RANCHA = { rojo: 'gota', ambar: 'alerta', verde: 'ok' };
+const NIVEL_RANCHA = { rojo: 'Alto', ambar: 'Medio', verde: 'Sin riesgo' };
 /* Pueblos de referencia: su nombre va siempre en el mapa, como en cualquier mapa, aunque estén en verde. */
 const PUEBLOS = new Set(['Huaraz', 'Carhuaz', 'Yungay', 'Caraz', 'Recuay', 'Huari', 'Chiquián', 'Aija', 'Chacas', 'San Luis', 'Piscobamba', 'Pomabamba', 'Chavín de Huántar', 'Cátac']);
 const PESTANAS = [['alerta', 'copo', 'Alerta'], ['plan', 'plan', 'Plan'], ['mapa', 'mapa', 'Mapa'], ['avisar', 'megafono', 'Avisar']];
@@ -40,6 +42,11 @@ const S = {
   provincia: Q.get('provincia') || '', criterio: Q.get('criterio') || 'peor', orden: 'riesgo', verVerdes: Q.has('verdes'), zoom: Q.get('zoom') || '',
   punto: null, bienvenida: false, eligiendoEnMapa: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
   detalle: Q.get('abrir') === 'detalle',            // Alerta: lo que hay detrás de "Ver detalle"
+  /* Rancha de la papa: otro riesgo sobre el mismo modelo. Variedad, última fumigación y lo que responde /api/rancha. */
+  riesgo: (Q.has('perfil') ? Q.get('perfil') : guardado.riesgo) === 'rancha' ? 'rancha' : 'helada',
+  rRes: ['S', 'MS', 'MR'].includes(Q.get('variedad')) ? Q.get('variedad') : (guardado.rRes || 'S'), rNoSe: Q.has('variedad') ? false : guardado.rNoSe !== false,
+  rFum: Q.has('fumigo') ? limita(+Q.get('fumigo') || 0, 0, 7) : (guardado.rFum ?? 7), rFumFecha: Q.has('fumigo') ? null : (guardado.rFumFecha || null),
+  rancha: {}, ranchaPunto: null, ranchaError: {},
 };
 
 /* ------------------------------------------------------------------ datos */
@@ -59,10 +66,33 @@ const pestanaVisible = () => (S.pestana === 'mapa' && ancho() ? 'alerta' : S.pes
 /* Acercamiento del mapa: lo que eligió la persona o, si no eligió, lo que mejor se lee en cada pantalla. */
 const zoomActual = () => S.zoom || (S.vista === 'muni' ? (S.provincia ? 'zona' : 'todo') : ancho() ? 'todo' : 'zona');
 
+/* Rancha de la papa: los mismos mapas del modelo (humedad y temperatura), otra tabla de umbrales (app/rancha.py). */
+const esRancha = () => S.riesgo === 'rancha';
+const fechaLima = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+const ranchaDatos = () => S.rancha[S.modo] || null;
+/* Días desde la última fumigación: lo que dijo el agricultor más los días que pasaron desde que lo dijo (7 = "7 o más"). */
+function diasFumigo() {
+  if (S.modo !== 'vivo' || !S.rFumFecha) return S.rFum;
+  const hoy = (ranchaDatos() || {}).hoy || fechaLima(), pasaron = Math.round((Date.parse(hoy) - Date.parse(S.rFumFecha)) / 864e5);
+  return limita(S.rFum + Math.max(0, pasaron || 0), 0, 7);
+}
+const textoFumigo = f => (f <= 0 ? 'hoy' : f === 1 ? 'ayer' : f >= 7 ? 'hace 7 días o más' : `hace ${f} días`);
+const claveRancha = () => S.rRes + '|' + diasFumigo();
+function ranchaCelda() {
+  const d = ranchaDatos(); if (!d) return null;
+  if (!S.punto) return d.sectores[S.sector];
+  const p = S.ranchaPunto;
+  return p && p.modo === S.modo && p.fila === S.punto.fila && p.columna === S.punto.columna ? p : null;
+}
+const ranchaEv = () => { const c = ranchaCelda(); return c ? c.ev[claveRancha()] : null; };
+/* Para el municipio: el peor caso, variedad susceptible y 7 días o más sin fumigar. */
+const ranchaMuni = i => { const d = ranchaDatos(); return d ? d.sectores[i].ev['S|7'] : null; };
+
 function recordar() {
   try {
     localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase, faseNoSe: S.faseNoSe,
-                                                   costo: S.costo, perdida: S.perdida, punto: S.punto ? [S.punto.fila, S.punto.columna] : null }));
+                                                   costo: S.costo, perdida: S.perdida, punto: S.punto ? [S.punto.fila, S.punto.columna] : null,
+                                                   riesgo: S.riesgo, rRes: S.rRes, rNoSe: S.rNoSe, rFum: S.rFum, rFumFecha: S.rFumFecha }));
   } catch (e) { /* sin almacenamiento */ }
 }
 function aviso(txt, ms = 3600) { const a = $('#aviso'); a.textContent = txt; a.classList.remove('oculto'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.add('oculto'), ms); }
@@ -88,6 +118,32 @@ async function cargarDatos() {
     $('#cargandoTxt').textContent = 'No se pudo leer el pronóstico (' + e.message + '). Revisa la conexión a internet y recarga la página.';
     c.querySelector('.aro').style.display = 'none';
   }
+}
+
+/* La rancha se pide aparte: el servidor pasa el modelo por 7 días hacia atrás y 3 hacia adelante, y eso tarda más. */
+const pidiendoRancha = {};
+async function cargarRancha(refrescar = false) {
+  const modo = S.modo;
+  if (pidiendoRancha[modo] || S.ranchaError[modo] || (S.rancha[modo] && !refrescar)) return;
+  pidiendoRancha[modo] = true;
+  try {
+    const r = await fetch('/api/rancha?modo=' + modo), d = await leerJSON(r);
+    if (!r.ok || d.error) throw new Error(d.error || 'sin respuesta');
+    S.rancha[modo] = d;
+  } catch (e) { if (!S.rancha[modo]) S.ranchaError[modo] = e.message; }
+  pidiendoRancha[modo] = false;
+  if (!refrescar || !hojaAbierta()) pintar();
+}
+async function cargarRanchaPunto() {
+  const p = S.punto, modo = S.modo; if (!p || !S.rancha[modo] || S.ranchaError[modo]) return;
+  const clave = [modo, p.fila, p.columna].join('|'); if (pidiendoRancha[clave]) return;
+  pidiendoRancha[clave] = true;
+  try {
+    const r = await fetch(`/api/rancha?modo=${modo}&fila=${p.fila}&columna=${p.columna}`), d = await leerJSON(r);
+    if (!r.ok || d.error) throw new Error(d.error || 'sin respuesta');
+    S.ranchaPunto = { modo, ...d.punto };
+  } catch (e) { S.ranchaError[modo] = e.message; }
+  pidiendoRancha[clave] = false; pintar();
 }
 
 /* La hora con la que abre cada vista: la más fría de la chacra o, en Municipio, la más fría del sector con más riesgo. */
@@ -216,12 +272,13 @@ function pintarCabecera() {
   $('#copia').classList.toggle('oculto', !copia);
   if (copia) $('#copia').innerHTML = `${ico('alerta')}<span><b>Sin conexión con Open-Meteo.</b> Pronóstico descargado el ${esc(S.datos.gfs_descargado)}</span>`;   // la hora ya termina en punto
   if (!S.malla || !S.datos) return;
-  const s = lugar(), p = perfilActual(), f = faseActual(), e = evaluacion(), pendientes = e.plan.filter(x => !(x.clave in hechosAqui())).length;
+  const rr = esRancha(), s = lugar(), p = perfilActual(), f = faseActual(), e = evaluacion(), pendientes = rr ? 0 : e.plan.filter(x => !(x.clave in hechosAqui())).length;
   $('#lugar').innerHTML = `
     <button type="button" data-a="sector" title="Cambiar de lugar">${ico('pin')}<span><b>${esc(s.nombre)}</b><small>${esc(s.provincia)} · ${miles(s.altura)} m</small></span>${ico('abajo', 'chico')}</button>
-    <button type="button" data-a="perfil" title="Cambiar lo que proteges">${ico(ICO_PERFIL[S.perfil] || 'brote')}<span><b>${esc(p.nombre)}</b><small>${esc(S.faseNoSe ? 'Etapa más sensible' : sinParentesis(f.nombre))}</small></span>${ico('abajo', 'chico')}</button>`;
+    <button type="button" data-a="perfil" title="Cambiar lo que proteges">${rr ? `${ico('gota')}<span><b>Rancha</b><small>de la papa</small></span>`
+      : `${ico(ICO_PERFIL[S.perfil] || 'brote')}<span><b>${esc(p.nombre)}</b><small>${esc(S.faseNoSe ? 'Etapa más sensible' : sinParentesis(f.nombre))}</small></span>`}${ico('abajo', 'chico')}</button>`;
   $('#nav').innerHTML = PESTANAS.map(([clave, icono, nombre]) =>
-    `<button type="button" data-p="${clave}" class="${clave === visible ? 'on' : ''}" ${clave === visible ? 'aria-current="page"' : ''}>${ico(icono)}<span>${nombre}</span>${clave === 'plan' && pendientes ? `<em aria-label="${pendientes} por hacer">${pendientes}</em>` : ''}</button>`).join('');
+    `<button type="button" data-p="${clave}" class="${clave === visible ? 'on' : ''}" ${clave === visible ? 'aria-current="page"' : ''}>${ico(rr && clave === 'alerta' ? 'gota' : icono)}<span>${nombre}</span>${clave === 'plan' && pendientes ? `<em aria-label="${pendientes} por hacer">${pendientes}</em>` : ''}</button>`).join('');
 }
 
 /* ------------------------------------------------------------------ vista Mi chacra */
@@ -332,6 +389,7 @@ function pantallaAlerta(e, n) {
     <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ocultar detalle' : 'Ver detalle'}</span></button>
     ${S.detalle ? detalleAlerta(e, n) : ''}
     ${S.modo === 'vivo' ? `<p class="nota-limite">${ico('info')}<span>Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</span></p>` : ''}
+    ${S.modo === 'vivo' && !riesgo && !ganado ? `<button type="button" class="sugerencia" data-perfil="rancha">${ico('gota')}<span>En época de lluvias casi no hiela, pero la humedad trae la rancha. Mira el riesgo de tu papa.</span>${ico('der')}</button>` : ''}
     ${todoVerde ? `<button type="button" class="sugerencia" data-a="caso">${ico('calendario')}<span>Hoy no hiela en la zona. Mira una noche real de helada (${fechaCaso()}).</span>${ico('der')}</button>` : ''}
   </section>`;
 }
@@ -376,8 +434,113 @@ function pantallaPlan(e, n) {
   </section>`;
 }
 
-function pantallaAvisar(e) {
-  const borrador = S.idioma === 'qu' && !S.malla.quechua_revisado, sms = e.sms[S.idioma], msg = e.msg[S.idioma], max = S.malla.sms_max || 160;
+/* ------------------------------------------------------------------ rancha de la papa (Mi chacra) */
+function avisoRancha() {
+  const v = S.malla.rancha.validacion, h = v && v.horas_humedas && v.horas_humedas.modelo;
+  return 'La alerta depende de qué tan bien predice el modelo la humedad alta.' + (h ? ` En la validación (junio de 2024, época seca) marcó ${h.detecta_pct} % de las horas húmedas reales.` : '') + ' Tómala como un aviso para ir a revisar tus hojas.';
+}
+function botonFumigue(clase, largo) {
+  const hoy = diasFumigo() === 0;
+  return `<button type="button" class="${clase} ${hoy ? 'listo' : 'primario'}" data-a="fumigue" aria-pressed="${hoy}">${ico('check')}<span>${hoy ? (largo ? 'Fumigaste hoy' : 'Hecho') : (largo ? 'Ya fumigué hoy' : 'Ya fumigué')}</span>${hoy && !largo ? '<small>fumigaste hoy</small>' : ''}</button>`;
+}
+
+/* Lo que hay detrás de "Ver detalle": lo acumulado, la humedad de 72 horas, el día por día y de dónde sale la regla. */
+function ranchaDetalle(e, d, c) {
+  const R = S.malla.rancha, f = diasFumigo(), iu = { S: 2, MS: 3, MR: 4 }[S.rRes], tope = Math.max(e.umbral * 1.35, e.final * 1.08, 1), pct = v => (100 * Math.min(v, tope) / tope).toFixed(1);
+  const altas = c.rh.filter(v => v >= R.hr).length;
+  let corre = 0, hubo = false, sep = false;
+  const filas = d.dias.map((x, i) => ({ x, v: c.dias[i] })).filter(({ x }) => x.completo && (x.pron || (x.pasado && x.atras < f))).map(({ x, v }) => {
+    const cuenta = x.atras < f, u = cuenta ? v[iu] : 0, antes = corre; corre += u;
+    const cruce = !hubo && antes <= e.umbral && corre > e.umbral; if (cruce) hubo = true;
+    const cab = x.pron && !sep ? ((sep = true), '<tr class="sep"><td colspan="5">Pronóstico</td></tr>') : '';
+    return `${cab}<tr class="${x.pron ? 'pron' : 'pasado'}${cruce ? ' cruce' : ''}"><td>${esc(x.n)}</td><td>${v[0]} h</td><td>${v[1] === null ? '–' : num(v[1]) + ' °C'}</td><td>${cuenta ? u : '–'}</td><td>${corre}</td></tr>`;
+  }).join('');
+  const v = R.validacion, vm = v && v.horas_humedas && v.horas_humedas.modelo, vg = v && v.horas_humedas && v.horas_humedas.gfs;
+  return `<div id="detalle" class="detalle">
+    <div class="bloque">
+      <div class="bloque-cab"><h2>Riesgo acumulado</h2><span>desde tu última fumigación (${esc(textoFumigo(f))})</span></div>
+      <div class="acum" role="img" aria-label="Riesgo acumulado: ${e.acum} hasta hoy y ${e.final} con el pronóstico. El límite es ${e.umbral}.">
+        <i class="pron" style="width:${pct(e.final)}%"></i><i class="hoy" style="width:${pct(e.acum)}%"></i><em style="left:${pct(e.umbral)}%"></em>
+      </div>
+      <p class="acum-txt"><b>${e.acum}</b> hasta hoy · <b>${e.final}</b> con el pronóstico · se fumiga al pasar de <b>${e.umbral}</b></p>
+    </div>
+    <div class="bloque">
+      <div class="bloque-cab"><h2>Humedad de las próximas ${c.rh.length} horas</h2><span>de hora en hora</span></div>
+      ${d.h0 ? A.graficoHumedad({ rh: c.rh, h0: d.h0, umbral: R.hr }) : ''}
+      <p class="leyenda-g"><i class="l-alta"></i>${R.hr}&nbsp;% o más: ${altas} de ${c.rh.length} horas <i class="l-baja"></i>menos de ${R.hr}&nbsp;%</p>
+      <p class="nota">La rancha avanza cuando la humedad pasa de ${R.hr}&nbsp;% muchas horas seguidas y no hace mucho frío.</p>
+    </div>
+    <div class="bloque">
+      <div class="bloque-cab"><h2>Día por día</h2><span>de mediodía a mediodía</span></div>
+      <table class="tabla-r">
+        <thead><tr><th>Termina el</th><th>Horas húmedas seguidas</th><th>Temp. en esas horas</th><th>Unidades de tizón</th><th>Suma</th></tr></thead>
+        <tbody>${filas || '<tr><td colspan="5">Sin días completos para mostrar.</td></tr>'}</tbody>
+      </table>
+    </div>
+    <div class="bloque">
+      <div class="bloque-cab"><h2>Cómo se calcula</h2></div>
+      <p class="nota">Cada día se cuentan las horas seguidas con humedad de ${R.hr}&nbsp;% o más y su temperatura, y una tabla da de 0 a 7 “unidades de tizón”. La regla: fumigar cuando lo acumulado desde la última fumigación pasa de ${e.umbral} y hace ${R.dias_min} días o más que no fumigas.</p>
+      <p class="nota"><b>Fuente:</b> ${esc(R.fuente)} <a href="${esc(R.enlace)}" target="_blank" rel="noopener">Ver el artículo</a>. Es el método SimCast, que el CIP y el SENAMHI usan en el Perú (Giraldo et al., 2010).</p>
+      <p class="nota"><b>Lo que no ve:</b> la lluvia, que lava el fungicida; la humedad dentro del cultivo, que suele ser mayor que la del aire; y la primera fumigación de la campaña, que este método no decide.</p>
+      ${vm ? `<p class="nota"><b>Cuánto acierta:</b> con la data oficial (${esc(v.validacion)}, ${v.sectores} sectores) el modelo marcó ${vm.detecta_pct}&nbsp;% de las horas que tuvieron humedad de ${R.hr}&nbsp;% o más (el pronóstico global solo: ${vg.detecta_pct}&nbsp;%), y ${vm.falsas_pct}&nbsp;% de sus avisos de hora húmeda fueron falsos (global: ${vg.falsas_pct}&nbsp;%). En época de lluvias no se ha medido.</p>` : ''}
+    </div>
+  </div>`;
+}
+
+function ranchaAlerta(e, d, c) {
+  return `<section class="pantalla alerta rancha">
+    <div class="respuesta ${e.c}">
+      <div class="resp-txt">
+        <p class="resp-que">${ico(ICO_RANCHA[e.c])}<span><b>${esc(e.titulo)}</b>${d.hasta ? ` hasta el ${esc(d.hasta)}` : ''}</span></p>
+        <h1>${esc(e.orden)}</h1>
+        <p class="resp-dato">${esc(e.dato)}</p>
+      </div>
+      ${A.vineta({ perfil: 'papa', tipo: 'cultivo', color: e.c, assets: S.malla.assets || [], listo: diasFumigo() === 0, rancha: true })}
+    </div>
+    <div class="tres" role="group" aria-label="Qué quieres hacer">
+      ${botonFumigue('grande', false)}
+      <button type="button" class="grande" data-a="voz">${ico('altavoz')}<span>Escuchar</span></button>
+      <button type="button" class="grande" data-p="avisar">${ico('megafono')}<span>Avisar</span></button>
+    </div>
+    <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ocultar detalle' : 'Ver detalle'}</span></button>
+    ${S.detalle ? ranchaDetalle(e, d, c) : ''}
+    ${d.gfs_copia ? `<p class="nota-limite">${ico('alerta')}<span>Sin conexión con Open-Meteo: la rancha se calculó con el pronóstico descargado el ${esc(d.gfs_descargado)}</span></p>` : ''}
+    <p class="nota-limite">${ico('info')}<span>${esc(avisoRancha())}</span></p>
+  </section>`;
+}
+
+function ranchaPlan(e) {
+  const R = S.malla.rancha, res = R.resistencias.find(x => x.clave === S.rRes) || R.resistencias[0];
+  const pasos = e.plan.map(x => `<li><span class="paso-ico">${ico(x.icono)}</span><div class="paso-txt"><b>${esc(x.texto)}</b><span>${ico('reloj', 'chico')} ${esc(x.hora)}</span></div></li>`).join('');
+  return `<section class="pantalla plan rancha">
+    <div class="plan-cab ${e.c}">${ico(ICO_RANCHA[e.c])}<div><b>${esc(e.titulo)}</b><span>${esc(e.orden)}</span></div></div>
+    ${e.plan.length ? `<div class="bloque-cab"><h2>Tu plan contra la rancha</h2></div><ol class="pasos">${pasos}</ol>`
+      : `<div class="vacio">${ico('ok')}<p><b>Por ahora no hace falta fumigar.</b> Vuelve a mirar en 3 días.</p></div>`}
+    ${botonFumigue('boton', true)}
+    <div class="bloque">
+      <div class="bloque-cab"><h2>Tus datos</h2></div>
+      <p>Variedad: <b>${esc(S.rNoSe ? 'no sé (se usa la susceptible)' : res.tecnico)}</b><br>Última fumigación: <b>${esc(textoFumigo(diasFumigo()))}</b></p>
+      <button type="button" class="boton" data-a="perfil">${ico('plan')}<span>Cambiar mis datos</span></button>
+      <p class="nota">Con estos dos datos Qasa cuenta el riesgo desde tu última fumigación. Se guardan solo en este equipo.</p>
+    </div>
+    <p class="nota-limite">${ico('info')}<span>${esc(avisoRancha())}</span></p>
+  </section>`;
+}
+
+function pantallaRancha(pestana) {
+  const d = ranchaDatos(), c = ranchaCelda(), error = S.ranchaError[S.modo];
+  if (error) return `<section class="pantalla alerta rancha"><div class="vacio">${ico('alerta')}<p><b>No se pudo calcular la rancha.</b> ${esc(error)}</p></div>
+    <button type="button" class="boton primario" data-a="rancha-reintentar">${ico('senal')}<span>Intentar otra vez</span></button></section>`;
+  if (!d || !c) return `<section class="pantalla alerta rancha"><div class="espera" role="status"><div class="aro"></div><p><b>Calculando la rancha de tu chacra…</b></p>
+    <p class="nota">Qasa pasa el modelo por los últimos 7 días y los próximos 3, de hora en hora. La primera vez tarda cerca de dos minutos; después queda guardado.</p></div></section>`;
+  const e = c.ev[claveRancha()];
+  return pestana === 'plan' ? ranchaPlan(e) : pestana === 'avisar' ? pantallaAvisar({ sms: { es: e.sms }, msg: { es: e.msg }, voz: e.voz }, true) : ranchaAlerta(e, d, c);
+}
+
+/* soloEs: el aviso solo existe en español (la rancha todavía no tiene plantillas en quechua). */
+function pantallaAvisar(e, soloEs = false) {
+  const idioma = soloEs ? 'es' : S.idioma;
+  const borrador = idioma === 'qu' && !S.malla.quechua_revisado, sms = e.sms[idioma], msg = e.msg[idioma], max = S.malla.sms_max || 160;
   const canales = [['sms', 'sms', 'SMS'], ['whatsapp', 'chat', 'WhatsApp'], ['voz', 'altavoz', 'Voz']];
   let cuerpo;
   if (S.canal === 'sms') cuerpo = `
@@ -398,7 +561,7 @@ function pantallaAvisar(e) {
       <button type="button" class="boton" data-a="copiar">${ico('copiar')}<span>Copiar</span></button>
     </div>`;
   else cuerpo = `
-    <div class="burbuja voz"><p id="textoCanal">${esc(S.idioma === 'qu' ? msg.replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim() : e.voz)}</p></div>
+    <div class="burbuja voz"><p id="textoCanal">${esc(idioma === 'qu' ? msg.replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim() : e.voz)}</p></div>
     <div class="fila-botones">
       <button type="button" class="boton primario" data-a="voz">${ico('altavoz')}<span>Escuchar</span></button>
       <button type="button" class="boton" data-a="copiar">${ico('copiar')}<span>Copiar</span></button>
@@ -408,11 +571,12 @@ function pantallaAvisar(e) {
     <div class="bloque-cab"><h2>Avisa a quien no tiene esta app</h2></div>
     <div class="fila-opciones">
       <div class="segmento" role="tablist" aria-label="Canal">${canales.map(([c, i, t]) => `<button type="button" data-canal="${c}" class="${c === S.canal ? 'on' : ''}" role="tab" aria-selected="${c === S.canal}">${ico(i)}<span>${t}</span></button>`).join('')}</div>
-      <div class="segmento" role="group" aria-label="Idioma">
+      ${soloEs ? '' : `<div class="segmento" role="group" aria-label="Idioma">
         <button type="button" data-idioma="es" class="${S.idioma === 'es' ? 'on' : ''}">Español</button><button type="button" data-idioma="qu" class="${S.idioma === 'qu' ? 'on' : ''}">Quechua</button>
-      </div>
+      </div>`}
     </div>
     ${cuerpo}
+    ${soloEs ? `<p class="nota-limite">${ico('info')}<span>El aviso de rancha solo está en español: su traducción al quechua espera la revisión de un hablante.</span></p>` : ''}
     ${borrador ? `<p class="nota-limite">${ico('info')}<span>Borrador de quechua ancashino, pendiente de la revisión de un hablante.</span></p>` : ''}
   </section>`;
 }
@@ -420,7 +584,7 @@ function pantallaAvisar(e) {
 function pintarChacra() {
   const n = nocheActual(), e = evaluacion();
   const pestana = pestanaVisible();
-  $('#panel').innerHTML = pestana === 'plan' ? pantallaPlan(e, n) : pestana === 'avisar' ? pantallaAvisar(e) : pestana === 'mapa' ? '' : pantallaAlerta(e, n);
+  $('#panel').innerHTML = pestana === 'mapa' ? '' : esRancha() ? pantallaRancha(pestana) : pestana === 'plan' ? pantallaPlan(e, n) : pestana === 'avisar' ? pantallaAvisar(e) : pantallaAlerta(e, n);
   $('#lateral').innerHTML = '';
   enlazarGrafico(); pintarBotonPlay(); conviene();
 }
@@ -519,7 +683,8 @@ function filasMuni(n) {
   const ss = S.malla.sectores, evs = muniEvaluaciones(n), grupo = evs.map(grupoDe), prioridad = ordenRiesgo(evs).filter(k => !S.provincia || ss[k].provincia === S.provincia);
   const puesto = new Map(prioridad.map((k, i) => [k, i + 1])), ini = k => evs[k].c === 'verde' ? 99 : n.horas.indexOf(evs[k].ini);
   const orden = { nombre: (a, b) => ss[a].nombre.localeCompare(ss[b].nombre, 'es'), empieza: (a, b) => ini(a) - ini(b), horas: (a, b) => evs[b].hr - evs[a].hr,
-                  minima: (a, b) => evs[a].tmin - evs[b].tmin, sensacion: (a, b) => evs[a].st - evs[b].st }[S.orden];
+                  minima: (a, b) => evs[a].tmin - evs[b].tmin, sensacion: (a, b) => evs[a].st - evs[b].st,
+                  rancha: (a, b) => { const x = ranchaMuni(a), y = ranchaMuni(b), r = { rojo: 2, ambar: 1, verde: 0 }; return x && y ? (r[y.c] - r[x.c]) || (y.final - x.final) : 0; } }[S.orden];
   return { ss, evs, grupo, prioridad, puesto, agrupada: !orden, lista: orden ? prioridad.slice().sort(orden) : prioridad, de: g => prioridad.filter(k => grupo[k] === g) };
 }
 
@@ -549,6 +714,19 @@ function reglaPrioridad() {
   return `Prioridad 1: riesgo de daño fuerte de 50 % o más (${papa !== null ? `papa en flor: aire a ${num(papa, 0)} °C o menos` : ''}${papa !== null && crias !== null ? '; ' : ''}${crias !== null ? `crías recién nacidas: sensación de ${num(crias, 0)} °C o menos` : ''}). Prioridad 2: riesgo muy alto de daño, sin llegar a fuerte. Prioridad 3: riesgo medio o alto.`;
 }
 
+/* La columna "Rancha" del municipio: el peor caso de cada sector (variedad susceptible y 7 días o más sin fumigar). */
+function celdaRancha(i) {
+  const r = ranchaMuni(i);
+  if (!r) return S.ranchaError[S.modo] ? '–' : '<small>calculando…</small>';
+  return `<span class="r-pre">Rancha de la papa: </span><span class="chip ${r.c}">${ico(ICO_RANCHA[r.c])}${NIVEL_RANCHA[r.c]}</span><small>${r.c === 'rojo' ? 'fumigar ' + esc(r.limite) : r.c === 'ambar' ? `${r.final} de ${r.umbral} unidades` : 'sin humedad alta'}</small>`;
+}
+function resumenRancha(m) {
+  const d = ranchaDatos(); if (!d) return S.ranchaError[S.modo] ? '' : `<p class="hacer-pie">${ico('gota')}<span><b>Rancha de la papa:</b> calculando los últimos 7 días y los próximos 3…</span></p>`;
+  const de = c => m.prioridad.filter(i => ranchaMuni(i).c === c), rojos = de('rojo'), ambar = de('ambar');
+  const nombres = l => l.slice(0, 6).map(i => m.ss[i].nombre).join(', ') + (l.length > 6 ? ` y ${l.length - 6} más` : '');
+  return `<p class="hacer-pie">${ico('gota')}<span><b>Rancha de la papa${d.hasta ? `, hasta el ${esc(d.hasta)}` : ''}:</b> ${rojos.length ? `riesgo alto en ${sectoresTxt(rojos.length)} (${esc(nombres(rojos))}). Avisa a la agencia agraria y a los productores de papa. ` : ''}${ambar.length ? `${rojos.length ? 'Riesgo medio' : 'riesgo medio'} en ${sectoresTxt(ambar.length)} (${esc(nombres(ambar))}): que revisen sus hojas. ` : ''}${!rojos.length && !ambar.length ? 'sin riesgo en estos sectores. ' : ''}Es el peor caso: variedad susceptible y 7 días o más sin fumigar.</span></p>`;
+}
+
 function pintarMuni() {
   const n = nocheActual(), m = filasMuni(n), { ss, evs } = m, campo = cuentasCampo(), k = horaK(), X = exposicion();
   const provs = [...new Set(ss.map(s => s.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -571,6 +749,7 @@ function pintarMuni() {
       <td class="c-min"><b>${num(aire[i].tmin)} °C</b><small>aire · ${esc(aire[i].hmin)}</small></td>
       <td class="c-sens"><b>${num(crias[i].st)} °C</b><small>crías · viento ${crias[i].viento} km/h</small></td>
       <td class="c-tipo">${riesgo && e.tipo ? `<b>${e.tipo === 'negra' ? 'Negra' : 'Blanca'}</b><small>humedad ${e.rhf} %</small>` : '–'}</td>
+      <td class="c-rancha">${celdaRancha(i)}</td>
       <td class="c-manana">${sig ? `<span class="sig ${sig.c}">${ico(sig.flecha, 'chico')}${num(sig.v)} °C</span><small>${sig.texto}</small>` : '–'}</td>
       <td class="c-campo">${c ? `<span class="marca ${c.dano ? 'dano' : c.helo ? 'helo' : c.hechos ? 'hecho' : ''}">${c.avisos}</span><small>${c.dano ? `${c.dano} con daño` : c.helo ? `${c.helo} heló` : c.total ? 'no heló' : 'ya protegen'}</small>` : '–'}</td>
       <td class="c-enviar">${g === 1 ? `<b>Enviar hoy:</b> ${esc(e.envio)}` : g === 2 ? `Dejar listo: ${esc(e.envio)}` : g === 3 ? 'Avisar por SMS o radio' : '–'}</td>
@@ -579,7 +758,7 @@ function pintarMuni() {
   const cuerpo = !m.agrupada ? m.lista.map(fila).join('') : ORDEN_GRUPO.map(g => {
     const l = m.de(g); if (!l.length) return '';
     const cerrado = g === 0 && !S.verVerdes && l.length < m.prioridad.length;
-    return `<tr class="grupo-fila g${g}"><td colspan="${X ? 12 : 11}"><div><b>${GRUPOS[g][0]}</b><span>${GRUPOS[g][1]} · ${sectoresTxt(l.length)}</span>${g === 0 && l.length < m.prioridad.length ? `<button type="button" class="boton chico" data-a="verdes" aria-expanded="${!cerrado}">${cerrado ? 'Ver la lista' : 'Ocultar'}</button>` : ''}</div></td></tr>${cerrado ? '' : l.map(fila).join('')}`;
+    return `<tr class="grupo-fila g${g}"><td colspan="${X ? 13 : 12}"><div><b>${GRUPOS[g][0]}</b><span>${GRUPOS[g][1]} · ${sectoresTxt(l.length)}</span>${g === 0 && l.length < m.prioridad.length ? `<button type="button" class="boton chico" data-a="verdes" aria-expanded="${!cerrado}">${cerrado ? 'Ver la lista' : 'Ocultar'}</button>` : ''}</div></td></tr>${cerrado ? '' : l.map(fila).join('')}`;
   }).join('');
   const tarjetas = acciones.map(a => `<article class="hacer-t g${a.grupo}">
       <header><b>${a.n}</b><span>${GRUPOS[a.grupo][0]}<small>${sectoresTxt(a.n)}</small></span></header>
@@ -599,6 +778,7 @@ function pintarMuni() {
       <div class="bloque-cab"><h2>Qué hacer ahora</h2><span>${primero !== undefined ? `El frío empieza primero en ${esc(ss[primero].nombre)}, a las ${esc(evs[primero].ini)}` : 'Sin riesgo esta noche'}</span></div>
       <div class="hacer-tarjetas n${acciones.length}">${tarjetas}</div>
       <p class="hacer-pie">${ico('campana')}<span>${enRiesgo.length ? '<b>A las 7 a. m.</b> revisa los avisos del campo y reordena la ayuda según los daños. ' : ''}Van <b>${delCampo.avisos} ${delCampo.avisos === 1 ? 'aviso' : 'avisos'}</b>${delCampo.avisos ? ` de ${sectoresTxt(delCampo.sectores)}, ${delCampo.dano} con daño` : ''}.${enRiesgo.length && sinRiesgo ? ` ${sectoresTxt(sinRiesgo)} sin riesgo.` : ''}</span></p>
+      ${resumenRancha(m)}
     </div>
     <div class="muni-barra">
       <h2>Todos los sectores</h2>
@@ -611,11 +791,11 @@ function pintarMuni() {
         <th class="c-n" aria-sort="${S.orden === 'riesgo' ? 'ascending' : 'none'}"><button type="button" data-orden="riesgo" class="${S.orden === 'riesgo' ? 'on' : ''}" title="Ordenar por prioridad">N.º</button></th>
         ${th('nombre', 'Sector', 'c-anexo')}<th class="c-riesgo">Prioridad</th>${X ? '<th class="c-expo">Expuestos en el distrito</th>' : ''}${th('empieza', 'La noche, de 6 p. m. a 7 a. m.', 'c-noche')}
         ${th('horas', 'Horas de riesgo', 'c-horas')}${th('minima', 'Mínima del aire', 'c-min')}${th('sensacion', 'Sensación (crías)', 'c-sens')}
-        <th class="c-tipo">Tipo de helada</th><th class="c-manana">Noche siguiente</th><th class="c-campo">Avisos del campo</th><th class="c-enviar">Qué hacer</th>
+        <th class="c-tipo">Tipo de helada</th>${th('rancha', 'Rancha de la papa', 'c-rancha')}<th class="c-manana">Noche siguiente</th><th class="c-campo">Avisos del campo</th><th class="c-enviar">Qué hacer</th>
       </tr></thead>
       <tbody>${cuerpo}</tbody>
     </table></div>
-    <p class="nota pie-tabla">${esc(reglaPrioridad())} La prioridad es del peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con el viento).${X ? ' Dentro de cada prioridad el orden es riesgo = amenaza × exposición: van primero los distritos con más gente y más alpacas (INEI: población censada 2017 y alpacas del censo agropecuario 2012, cifras del distrito completo).' : ''} Toca una fila para ver el detalle y su SMS.</p>
+    <p class="nota pie-tabla">${esc(reglaPrioridad())} La prioridad es del peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con el viento).${X ? ' Dentro de cada prioridad el orden es riesgo = amenaza × exposición: van primero los distritos con más gente y más alpacas (INEI: población censada 2017 y alpacas del censo agropecuario 2012, cifras del distrito completo).' : ''} Rancha de la papa: unidades de tizón de SimCast (Fry et al., 1983) con la humedad y la temperatura del mismo modelo, para una variedad susceptible sin fumigar hace 7 días o más; depende de qué tan bien predice el modelo la humedad alta. Toca una fila para ver el detalle y su SMS.</p>
   </section>`;
 }
 
@@ -636,11 +816,11 @@ function pintarCampo() {
 function descargarCSV() {
   const n = nocheActual(), m = filasMuni(n), campo = cuentasCampo();
   const cab = ['puesto', 'sector', 'provincia', 'altura_m', 'prioridad', 'semaforo', 'riesgo_dano_pct', 'riesgo_dano_fuerte_pct', 'motivo', 'empieza', 'horas_riesgo', 'horas_bajo_0', 'minima_aire_c', 'sensacion_c', 'viento_kmh', 'humedad_pct', 'tipo_helada', 'noche_siguiente_c',
-               'avisos_campo', 'practicas_hechas', 'reportes_helo', 'reportes_dano', 'enviar'].concat(exposicion() ? ['distrito', 'poblacion_distrito_censo2017', 'alpacas_distrito_cenagro2012', 'exposicion_pct', 'riesgo_amenaza_x_exposicion'] : []);
+               'avisos_campo', 'practicas_hechas', 'reportes_helo', 'reportes_dano', 'enviar'].concat(ranchaDatos() ? ['rancha_semaforo', 'rancha_unidades_con_pronostico', 'rancha_limite_unidades', 'rancha_que_hacer'] : []).concat(exposicion() ? ['distrito', 'poblacion_distrito_censo2017', 'alpacas_distrito_cenagro2012', 'exposicion_pct', 'riesgo_amenaza_x_exposicion'] : []);
   const filas = m.prioridad.map(i => {
     const e = m.evs[i], s = m.ss[i], c = campo[s.nombre] || { avisos: 0, hechos: 0, helo: 0, dano: 0 }, sig = nocheSiguiente(e, n), riesgo = e.c !== 'verde';
     return [m.puesto.get(i), s.nombre, s.provincia, s.altura, GRUPOS[m.grupo[i]][0], e.c, e.p, e.pf, e.motivo, riesgo ? e.ini : '', e.hr, e.h0, e.tmin, e.st, e.viento, e.rhf, riesgo ? e.tipo : '', sig ? sig.v : '',
-            c.avisos, c.hechos, c.helo, c.dano, riesgo ? e.envio : ''].concat(exposicion() ? [s.distrito, s.pob, s.alp, (100 * exposicion().peso[i]).toFixed(2), (100 * riesgoExp(e, i)).toFixed(2)] : []);
+            c.avisos, c.hechos, c.helo, c.dano, riesgo ? e.envio : ''].concat(ranchaDatos() ? [ranchaMuni(i).c, ranchaMuni(i).final, ranchaMuni(i).umbral, ranchaMuni(i).orden] : []).concat(exposicion() ? [s.distrito, s.pob, s.alp, (100 * exposicion().peso[i]).toFixed(2), (100 * riesgoExp(e, i)).toFixed(2)] : []);
   });
   const texto = [cab, ...filas].map(f => f.map(v => `"${plano(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + texto], { type: 'text/csv;charset=utf-8' }));
@@ -701,13 +881,15 @@ function pintarMapa() {
   const k = horaK(), muni = S.vista === 'muni', ss = S.malla.sectores, e = evaluacion();
   const evs = muni ? muniEvaluaciones(n) : n.ev[claveEv()], campo = muni ? cuentasCampo() : {}, conAvisos = Object.keys(campo).length > 0;
   const zoom = zoomActual(), enProv = s => !S.provincia || s.provincia === S.provincia;
-  const sectores = ss.map((s, i) => ({ fila: s.fila, columna: s.columna, nombre: s.nombre, color: evs[i].c, peso: evs[i].p,
+  /* Con el perfil de rancha los puntos de los sectores muestran ese riesgo (gris mientras se calcula); el mapa sigue siendo la temperatura. */
+  const rr = esRancha() && !muni, rd = rr ? ranchaDatos() : null, colorDe = i => (rr ? (rd ? rd.sectores[i].ev[claveRancha()].c : '') : evs[i].c);
+  const sectores = ss.map((s, i) => ({ fila: s.fila, columna: s.columna, nombre: s.nombre, color: colorDe(i), peso: evs[i].p,
     sel: !muni && !S.punto && i === S.sector, pueblo: PUEBLOS.has(s.nombre) && (S.punto || muni || i !== S.sector),
-    fijo: muni && grupoDe(evs[i]) === 1, rotulo: muni ? enProv(s) && (S.provincia ? evs[i].c !== 'verde' : grupoDe(evs[i]) === 1) : (zoom === 'zona' || evs[i].c === 'rojo') && (!!S.punto || i !== S.sector) }));
+    fijo: muni && grupoDe(evs[i]) === 1, rotulo: muni ? enProv(s) && (S.provincia ? evs[i].c !== 'verde' : grupoDe(evs[i]) === 1) : (zoom === 'zona' || colorDe(i) === 'rojo') && (!!S.punto || i !== S.sector) }));
   let centro = lugar();
   if (muni) { const v = ss.filter(enProv); centro = { fila: v.reduce((t, s) => t + s.fila, 0) / v.length, columna: v.reduce((t, s) => t + s.columna, 0) / v.length }; }
   MAPA.pintar({ tema: 'claro', campo: (S.fuente === 'gfs' ? n.G : n.T)[k], gfs: S.fuente === 'gfs', zoom, centro, sectores,
-    pin: muni ? null : { fila: lugar().fila, columna: lugar().columna, nombre: lugar().nombre, color: e.c },
+    pin: muni ? null : { fila: lugar().fila, columna: lugar().columna, nombre: lugar().nombre, color: rr ? (ranchaEv() || { c: '' }).c : e.c },
     marcas: muni ? ss.filter(s => campo[s.nombre]).map(s => ({ fila: s.fila, columna: s.columna, n: campo[s.nombre].avisos, dano: campo[s.nombre].dano > 0 })) : [] });
   $$('#fuente button').forEach(b => { const on = b.dataset.f === S.fuente; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const bz = $('#btnZoom'); bz.innerHTML = zoom === 'zona' ? `${ico('menos')}<span>Ver todo</span>` : `${ico('mas')}<span>${muni ? 'Acercar' : 'Mi zona'}</span>`;
@@ -717,7 +899,7 @@ function pintarMapa() {
     <span><i class="iso"></i>línea de 0 °C</span>
     <span><i class="f-rojo"></i>rojo</span><span><i class="f-ambar"></i>ámbar</span><span><i class="f-verde"></i>verde</span>
     ${muni && conAvisos ? '<span><i class="conteo">3</i>avisos del campo</span>' : ''}
-    <span class="pista">${S.fuente === 'gfs' ? 'Pronóstico global: un solo dato cada 27 km (cuadros punteados).' : (muni ? 'Toca un sector para ver su detalle.' : 'Toca el mapa para poner ahí tu chacra.') + ' Cada cuadro es una celda del modelo: 3 km.'}</span>
+    <span class="pista">${rr ? 'Los puntos muestran el riesgo de rancha; los colores del mapa, la temperatura de esta noche. ' : ''}${S.fuente === 'gfs' ? 'Pronóstico global: un solo dato cada 27 km (cuadros punteados).' : (muni ? 'Toca un sector para ver su detalle.' : 'Toca el mapa para poner ahí tu chacra.') + ' Cada cuadro es una celda del modelo: 3 km.'}</span>
     <span class="credito">Mapa base de referencia (no entra al modelo): relieve SRTM (NASA y USGS) · ríos, lagos y vías © colaboradores de OpenStreetMap.</span>`;
 }
 function alTocarMapa(d) {
@@ -734,6 +916,10 @@ function pintar() {
   if (S.vista === 'muni') { pintarMuni(); pintarCampo(); } else pintarChacra();
   $('#panel').scrollTop = y;
   ponerHora(S.hora);
+  if (esRancha() || S.vista === 'muni') {             // la rancha se pide solo cuando hace falta
+    cargarRancha();
+    if (esRancha() && S.vista === 'chacra' && S.punto && ranchaDatos() && !ranchaCelda()) cargarRanchaPunto();
+  }
 }
 
 /* ------------------------------------------------------------------ voz */
@@ -744,7 +930,8 @@ function detenerVoz() {
 function hablar(boton) {
   if (!('speechSynthesis' in window)) return aviso('Este navegador no puede leer en voz alta.');
   if (speechSynthesis.speaking) return detenerVoz();
-  const e = evaluacion(), texto = S.idioma === 'qu' ? e.msg.qu.replace(/[\u{1F300}-\u{1FAFF}·]/gu, ' ') : e.voz;
+  const e = evaluacion(), r = esRancha() && S.vista === 'chacra' ? ranchaEv() : null;
+  const texto = r ? r.voz : S.idioma === 'qu' ? e.msg.qu.replace(/[\u{1F300}-\u{1FAFF}·]/gu, ' ') : e.voz;
   const u = new SpeechSynthesisUtterance(plano(texto)), voces = speechSynthesis.getVoices();
   u.voice = voces.find(v => /es[-_](PE|MX|US|419)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang)) || null; u.lang = u.voice ? u.voice.lang : 'es-ES'; u.rate = 0.94;
   u.onend = u.onerror = detenerVoz; boton.classList.add('sonando'); boton.innerHTML = `${ico('detener')}<span>Detener</span>`; speechSynthesis.speak(u);
@@ -780,8 +967,21 @@ function hojaSector() {
 }
 function hojaPerfil() {
   const ps = S.malla.perfiles, p = perfilActual(), cultivo = p.tipo === 'cultivo', sensible = p.fases.find(f => f.clave === faseMasSensible(p)) || p.fases[0];
-  abrirHoja(`${cabHoja('¿Qué quieres proteger?')}
-    <div class="azulejos">${Object.entries(ps).map(([k, v]) => `<button type="button" data-perfil="${k}" class="${k === S.perfil ? 'on' : ''}">${ico(ICO_PERFIL[k] || 'brote', 'grande')}<span>${esc(v.nombre)}</span></button>`).join('')}</div>
+  const rr = esRancha(), R = S.malla.rancha, f = diasFumigo();
+  const azulejos = `<div class="grupo">De la helada</div>
+    <div class="azulejos">${Object.entries(ps).map(([k, v]) => `<button type="button" data-perfil="${k}" class="${!rr && k === S.perfil ? 'on' : ''}">${ico(ICO_PERFIL[k] || 'brote', 'grande')}<span>${esc(v.nombre)}</span></button>`).join('')}</div>
+    <div class="grupo">De la rancha (época de lluvias)</div>
+    <div class="azulejos uno"><button type="button" data-perfil="rancha" class="${rr ? 'on' : ''}">${ico('gota', 'grande')}<span>Papa · rancha</span></button></div>`;
+  if (rr) return abrirHoja(`${cabHoja('¿Qué quieres proteger?')}${azulejos}
+    <div class="grupo">¿Tu variedad se enferma fácil de rancha?</div>
+    <div class="opciones lista">${R.resistencias.map(x => `<button type="button" data-rres="${x.clave}" class="${!S.rNoSe && x.clave === S.rRes ? 'on' : ''}"><span>${esc(x.nombre)}</span><small>se fumiga al pasar de ${x.umbral}</small></button>`).join('')}
+      <button type="button" data-rres="no_se" class="${S.rNoSe ? 'on' : ''}"><span>No sé</span><small>usa la susceptible, que avisa antes</small></button></div>
+    <div class="grupo">¿Cuándo fumigaste por última vez?</div>
+    <div class="opciones">${R.fumigo.map(x => `<button type="button" data-rfum="${x.dias}" class="${x.dias === f ? 'on' : ''}"><span>${esc(x.nombre)}</span></button>`).join('')}</div>
+    ${R.fumigo.some(x => x.dias === f) ? '' : `<p class="nota">Anotado: fumigaste ${esc(textoFumigo(f))}.</p>`}
+    <p class="nota">Método: unidades de tizón de SimCast (Fry, Apple y Bruhn, 1983), el que usan el CIP y el SENAMHI en el Perú. Sirve para saber cuándo repetir la fumigación; la primera de la campaña no la decide.</p>
+    <div class="fila-botones"><button type="button" class="boton primario" data-cerrar>Listo</button></div>`);
+  abrirHoja(`${cabHoja('¿Qué quieres proteger?')}${azulejos}
     <div class="grupo">${cultivo ? '¿En qué etapa está?' : '¿Qué edad tienen?'}</div>
     <div class="opciones lista">${p.fases.map(f => `<button type="button" data-fase="${f.clave}" class="${!S.faseNoSe && f.clave === S.fase ? 'on' : ''}"><span>${esc(f.nombre)}</span><small>daño desde ${num(f.critico, 0)} °C</small></button>`).join('')}
       ${cultivo ? `<button type="button" data-fase="no_se" class="${S.faseNoSe ? 'on' : ''}"><span>No sé</span><small>usa ${esc(sinParentesis(sensible.nombre).toLowerCase())}, la más sensible</small></button>` : ''}</div>
@@ -864,19 +1064,21 @@ function hojaInfo() {
       <li>Los reportes de los agricultores arman el mapa del municipio y servirán para ajustar el margen de la alerta. El modelo no se reentrena con ellos.</li>
       <li>El SMS es una vista previa: Qasa no envía mensajes por sí sola.</li>
       <li>Cada descarga del pronóstico global se guarda en el equipo. Si falla internet, Qasa usa la última y avisa de qué fecha y hora es.</li>
+      <li><b>Rancha de la papa:</b> con la humedad y la temperatura del mismo modelo se calculan las unidades de tizón de SimCast (Fry et al., 1983), el método que usan el CIP y el SENAMHI. ${esc(avisoRancha())}</li>
     </ul>
     <p class="nota">GFS usado: del ${esc(S.datos.gfs_desde)} al ${esc(S.datos.gfs_hasta)} (hora de Perú)${S.datos.gfs_descargado ? `, descargado de Open-Meteo el ${esc(S.datos.gfs_descargado)}${S.datos.gfs_copia ? ' (copia guardada: ahora no hay conexión)' : ''}` : ''}. Modelo: ${esc(S.malla.modelo)}. Equipo ESTADIPROS · Hackathon IA PUCP 2026.</p>`, 'ancha');
 }
 
 /* El detalle de un sector para el municipio: por qué está en ese puesto, qué enviar y cómo avisar. */
 function hojaAnexo(i) {
-  const n = nocheActual(), s = S.malla.sectores[i], e = muniEvaluaciones(n)[i], ep = n.ev['papa|floracion'][i], ec = n.ev['crias|recien_nacidas'][i];
+  const n = nocheActual(), s = S.malla.sectores[i], e = muniEvaluaciones(n)[i], ep = n.ev['papa|floracion'][i], ec = n.ev['crias|recien_nacidas'][i], rm = ranchaMuni(i);
   const avisos = [...S.campo.acciones, ...S.campo.reportes].filter(x => x.sector === s.nombre).sort((a, b) => (b.registrado || '').localeCompare(a.registrado || ''));
   const linea = (t, x, v) => `<div class="perfil-fila"><span class="chip ${x.c}">${ico(ICO_COLOR[x.c])}${nivelRiesgo(x)} · ${x.p} %</span><b>${t}</b><span>${v}</span></div>`;
   abrirHoja(`${cabHoja(esc(s.nombre), `<span class="hoja-sub">${esc(s.provincia)} · ${miles(s.altura)} m · ${esc(n.nombre)}</span>`)}
     <div class="perfiles-anexo">
       ${linea('Papa en flor', ep, `mínima ${num(ep.tmin)} °C a las ${esc(ep.hmin)}`)}
       ${linea('Crías recién nacidas', ec, `se siente ${num(ec.st)} °C con viento de ${ec.viento} km/h`)}
+      ${rm ? `<div class="perfil-fila"><span class="chip ${rm.c}">${ico(ICO_RANCHA[rm.c])}${NIVEL_RANCHA[rm.c]}</span><b>Rancha de la papa</b><span>${esc(rm.orden.toLowerCase())} · ${rm.final} de ${rm.umbral} unidades</span></div>` : ''}
     </div>
     <div class="grafico-anexo">${A.grafico({ e, horas: n.horas, k: e.kmin, fuente: 'qasa', conGlobal: !e.esCrias })}</div>
     <p class="leyenda-g">${e.esCrias ? '<i class="l-principal"></i>Sensación térmica de las crías' : '<i class="l-principal"></i>Qasa · 3 km <i class="l-secundaria"></i>Global · 27 km'}</p>
@@ -896,7 +1098,11 @@ function hojaAnexo(i) {
     <div class="fila-botones">
       <button type="button" class="boton" data-a="copiar">${ico('copiar')}<span>Copiar SMS</span></button>
       <button type="button" class="boton primario" data-a="ver-chacra" data-k="${i}">${ico('ojo')}<span>Ver como agricultor</span></button>
-    </div>`, 'lado');
+    </div>
+    ${rm && rm.c !== 'verde' ? `<div class="grupo">SMS de rancha para este sector</div>
+    <div class="burbuja sms"><p id="textoRancha">${esc(rm.sms)}</p></div>
+    <p class="contador"><b>${rm.sms.length}</b> de ${S.malla.sms_max || 160} caracteres</p>
+    <div class="fila-botones"><button type="button" class="boton" data-a="copiar-rancha">${ico('copiar')}<span>Copiar SMS de rancha</span></button></div>` : ''}`, 'lado');
 }
 
 /* ------------------------------------------------------------------ eventos */
@@ -909,8 +1115,8 @@ async function enviar(ruta, cuerpo) {
   if (!r.ok || !res.ok) throw new Error(res.error || 'error');
   return res;
 }
-async function copiar() {
-  const t = $('#textoCanal'); if (!t) return;
+async function copiar(donde = '#textoCanal') {
+  const t = $(donde); if (!t) return;
   try { await navigator.clipboard.writeText(plano(t.textContent)); aviso('Copiado. Pégalo en tu mensaje.'); }
   catch (e) { const r = document.createRange(); r.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(r); aviso('Mantén presionado el texto para copiarlo.'); }
 }
@@ -933,7 +1139,21 @@ document.addEventListener('click', async ev => {
     const enHoja = !!b.closest('#modal'); elegirSector(+d.sector);
     if (enHoja && S.bienvenida) { S.bienvenida = false; hojaPerfil(); } else if (enHoja) cerrarHoja();
   }
-  else if (d.perfil) { S.perfil = d.perfil; S.faseNoSe = false; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; recordar(); S.hora = evaluacion().kmin; pintar(); hojaPerfil(); }
+  else if (d.perfil) {
+    const enHoja = !!b.closest('#modal');
+    if (d.perfil === 'rancha') { S.riesgo = 'rancha'; if (S.perfil !== 'papa') { S.perfil = 'papa'; S.fase = 'floracion'; S.faseNoSe = false; } }
+    else { S.riesgo = 'helada'; S.perfil = d.perfil; S.faseNoSe = false; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; }
+    recordar(); detenerVoz(); S.hora = evaluacion().kmin; pintar(); if (enHoja) hojaPerfil(); else $('#panel').scrollTop = 0;
+  }
+  else if (d.rres) { S.rNoSe = d.rres === 'no_se'; S.rRes = S.rNoSe ? 'S' : d.rres; recordar(); detenerVoz(); pintar(); hojaPerfil(); }
+  else if (d.rfum !== undefined) { S.rFum = +d.rfum; S.rFumFecha = S.modo === 'vivo' ? fechaLima() : null; S.rFumAntes = null; recordar(); detenerVoz(); pintar(); hojaPerfil(); }
+  else if (d.a === 'fumigue') {             // "Ya fumigué": la cuenta vuelve a empezar hoy; otro toque lo deshace
+    if (diasFumigo() === 0) { const a = S.rFumAntes || { rFum: 7, rFumFecha: null }; S.rFum = a.rFum; S.rFumFecha = a.rFumFecha; S.rFumAntes = null; aviso('Desmarcado.'); }
+    else { S.rFumAntes = { rFum: S.rFum, rFumFecha: S.rFumFecha }; S.rFum = 0; S.rFumFecha = S.modo === 'vivo' ? fechaLima() : null; aviso('Anotado: fumigaste hoy. La cuenta empieza de nuevo.'); }
+    recordar(); detenerVoz(); pintar();
+  }
+  else if (d.a === 'rancha-reintentar') { delete S.ranchaError[S.modo]; pintar(); }
+  else if (d.a === 'copiar-rancha') copiar('#textoRancha');
   else if (d.fase) {
     if (d.fase === 'no_se') { S.faseNoSe = true; S.fase = faseMasSensible(perfilActual()); } else { S.faseNoSe = false; S.fase = d.fase; }
     recordar(); S.hora = evaluacion().kmin; pintar(); hojaPerfil();
@@ -987,7 +1207,7 @@ document.addEventListener('click', async ev => {
     if (r === 'sin-menu') { INFORME.descargar(blob, nombre); aviso('Este equipo no tiene menú para compartir archivos: el informe se descargó.', 6000); }
   }
   else if (d.a === 'csv') descargarCSV();
-  else if (d.a === 'ver-chacra') { S.sector = +d.k; S.punto = null; S.perfil = muniEvaluaciones(nocheActual())[+d.k].esCrias ? 'crias' : 'papa'; S.fase = S.perfil === 'crias' ? 'recien_nacidas' : 'floracion'; S.faseNoSe = false; S.pestana = 'alerta'; S.hora = evaluacion().kmin; recordar(); cambiarVista('chacra'); }
+  else if (d.a === 'ver-chacra') { S.sector = +d.k; S.punto = null; S.perfil = muniEvaluaciones(nocheActual())[+d.k].esCrias ? 'crias' : 'papa'; S.fase = S.perfil === 'crias' ? 'recien_nacidas' : 'floracion'; S.faseNoSe = false; S.riesgo = 'helada'; S.pestana = 'alerta'; S.hora = evaluacion().kmin; recordar(); cambiarVista('chacra'); }
 });
 document.addEventListener('change', ev => {
   if (ev.target.id === 'filtroProv') { S.provincia = ev.target.value; S.hora = horaInicial(); pintar(); }
@@ -1006,6 +1226,8 @@ document.addEventListener('keydown', ev => {
 window.matchMedia('(min-width: 1000px)').addEventListener('change', () => pintar());
 setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.outerHTML = cuentaRegresiva(e); }, 30000);
 setInterval(() => { if (!document.hidden && S.datos) cargarCampo(); }, 10000);
+/* "Hoy" y "mañana" cambian con la hora: la rancha en vivo se vuelve a pedir cada 10 minutos, sin borrar lo que se ve. */
+setInterval(() => { if (!document.hidden && S.modo === 'vivo' && S.rancha.vivo && (esRancha() || S.vista === 'muni')) cargarRancha(true); }, 600000);
 /* Al volver a esta pestaña (por ejemplo, de la del agricultor a la del municipio) los avisos se piden de inmediato, sin esperar el ciclo. */
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.datos) cargarCampo(); });
 
@@ -1016,7 +1238,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
   $$('[data-ico]').forEach(el => el.insertAdjacentHTML('afterbegin', ico(el.dataset.ico)));
   pintarCabecera(); pintarBotonPlay();
   try { S.malla = await (await fetch('/api/malla')).json(); } catch (e) { return falla('No se pudo conectar con el servidor de Qasa.'); }
-  if (!S.malla.api || S.malla.api < 4) return falla('El servidor de Qasa que está abierto es de una versión anterior. Ciérralo con Ctrl+C y vuelve a abrirlo con: python app/servidor.py');
+  if (!S.malla.api || S.malla.api < 5) return falla('El servidor de Qasa que está abierto es de una versión anterior. Ciérralo con Ctrl+C y vuelve a abrirlo con: python app/servidor.py');
   const quiere = Q.get('sector') || guardado.sector || 'Carpa';
   S.bienvenida = !guardado.sector && !Q.has('sector') && !Q.has('quieto') && S.vista === 'chacra';
   S.sector = Math.max(0, S.malla.sectores.findIndex(s => s.nombre.toLowerCase() === quiere.toLowerCase()));

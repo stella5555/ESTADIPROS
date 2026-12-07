@@ -1,4 +1,4 @@
-/* Qasa · Piezas visuales: íconos, viñeta de la alpaca, gráfico hora por hora y tira de riesgo.
+/* Qasa · Piezas visuales: íconos, viñeta de la alpaca, gráfico hora por hora, humedad de 72 horas y tira de riesgo.
    Aquí no se calcula nada: todo llega evaluado desde app/servidor.py. Los colores están en tema.css.
    Para cambiar un dibujo basta dejar el PNG con su nombre en app/web/assets/ (ver la viñeta más abajo). */
 'use strict';
@@ -70,9 +70,12 @@ window.QASA_ARTE = (() => {
     .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity=".7"/>`).join('');
   const ESCARCHA = '<path d="M-5,0H5M0,-5V5M-3.5,-3.5 3.5,3.5M3.5,-3.5 -3.5,3.5" fill="none" stroke="#e6f7ff" stroke-width="1.5" stroke-linecap="round"/>';
 
-  /* tipo: 'cultivo' | 'ganado' · color: el semáforo · cubierto: ya se puso la manta o se guardó a las crías · listo: todo el plan está hecho */
-  function vineta({ perfil, tipo, color, assets = [], cubierto = false, listo = false }) {
-    const hay = n => assets.includes(n), helando = color === 'rojo' && !cubierto, luz = cubierto && tipo === 'ganado';
+  const GOTA = '<path d="M0,-6 C3,-1.5 4.4,1 4.4,3.2 A4.4,4.4 0 0 1 -4.4,3.2 C-4.4,1 -3,-1.5 0,-6 Z" fill="#9fd8ff"/>';
+
+  /* tipo: 'cultivo' | 'ganado' · color: el semáforo · cubierto: ya se puso la manta o se guardó a las crías · listo: todo el plan está hecho
+     rancha: el riesgo es la rancha de la papa, no la helada: en vez de escarcha hay gotas y, en rojo, manchas en las hojas */
+  function vineta({ perfil, tipo, color, assets = [], cubierto = false, listo = false, rancha = false }) {
+    const hay = n => assets.includes(n), helando = !rancha && color === 'rojo' && !cubierto, luz = cubierto && tipo === 'ganado';
     const cobertizo = hay('cobertizo.png')
       ? '<image href="assets/cobertizo.png" x="-8" y="88" width="88" height="82" preserveAspectRatio="xMidYMax meet"/>'
       : `<rect x="2" y="120" width="66" height="48" rx="4" fill="var(--cobertizo-pared)"/><polygon points="-7,123 35,94 77,123" fill="var(--cobertizo-techo)" stroke="#7f5b28" stroke-width="1.5"/>
@@ -88,8 +91,13 @@ window.QASA_ARTE = (() => {
         + (cubierto ? `<path d="M1,181 Q32,171 63,181 L66,196 Q32,201 -2,196 Z" fill="var(--tejido-1)" stroke="#7b1e2c" stroke-width="1.2"/>
             <path d="M1,185 Q32,176 64,185" fill="none" stroke="var(--tejido-2)" stroke-width="3"/><path d="M0,191 Q32,183 65,191" fill="none" stroke="var(--tejido-3)" stroke-width="2.4"/>` : '');
     }
-    const escarcha = helando ? [[20, 44, 1], [56, 20, .7], [93, 40, .85]].concat(tipo === 'ganado' ? [] : [[20, 171, .6], [43, 175, .55]])
+    let escarcha = helando ? [[20, 44, 1], [56, 20, .7], [93, 40, .85]].concat(tipo === 'ganado' ? [] : [[20, 171, .6], [43, 175, .55]])
       .map(([x, y, s]) => `<g transform="translate(${x} ${y}) scale(${s})">${ESCARCHA}</g>`).join('') : '';
+    if (rancha && color !== 'verde') {
+      escarcha = [[18, 40, 1], [52, 18, .8], [92, 44, .9], [30, 82, .75]].concat(color === 'rojo' ? [[60, 60, .7], [8, 112, .7]] : [])
+        .map(([x, y, s]) => `<g transform="translate(${x} ${y}) scale(${s})">${GOTA}</g>`).join('')
+        + (color === 'rojo' && !listo ? [[7, 185], [14, 181], [28, 189], [35, 185], [48, 185], [55, 181]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.7" fill="#5b3a1f"/>`).join('') : '');
+    }
     return `<div class="vineta ${color}${helando ? ' helando' : ''}" aria-hidden="true">
       <svg viewBox="0 0 110 200" preserveAspectRatio="xMidYMax meet" focusable="false">
         ${ESTRELLAS}<path d="M-120,170 Q55,155 230,170 V200 H-120 Z" fill="var(--vin-suelo)"/>
@@ -148,11 +156,37 @@ window.QASA_ARTE = (() => {
     return limita(Math.floor((px - GI) / anchoCol(n)), 0, n - 1);
   }
 
+  /* ------------------------------------------------------------------ rancha: humedad de las próximas horas */
+  /* rh: humedad (%) de cada hora · h0: la primera hora, 'AAAA-MM-DDTHH:MM' en hora de Perú · umbral: desde cuánto es "humedad alta".
+     Una barra por hora; las de humedad alta van resaltadas. Las rayas verticales son las medianoches. */
+  const DIA_CORTO = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  function graficoHumedad({ rh, h0, umbral = 90 }) {
+    const n = rh.length, W = 360, H = 156, I = 34, D = 8, AR = 12, B = 32, w = (W - I - D) / n;
+    const lo = Math.max(0, Math.min(50, Math.floor((Math.min(...rh) - 5) / 10) * 10)), y = v => AR + (H - AR - B) * (1 - (limita(v, lo, 100) - lo) / (100 - lo));
+    const [f, hm] = h0.split('T'), [a, m, d] = f.split('-').map(Number), base = Date.UTC(a, m - 1, d, +hm.slice(0, 2));
+    const hora = i => new Date(base + i * 3600e3);
+    const barras = rh.map((v, i) => `<rect class="h-barra${v >= umbral ? ' alta' : ''}" x="${(I + w * i + .4).toFixed(1)}" y="${y(v).toFixed(1)}" width="${Math.max(1, w - .8).toFixed(1)}" height="${(H - B - y(v)).toFixed(1)}"/>`).join('');
+    const guias = [lo, (lo + umbral) / 2, 100].map(v => Math.round(v / 10) * 10).filter((v, i, l) => l.indexOf(v) === i && Math.abs(v - umbral) > 6)
+      .map(v => `<line class="g-guia" x1="${I}" x2="${W - D}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="g-eje" x="${I - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${v}</text>`).join('');
+    let dias = '';
+    for (let i = 0; i < n; i++) {
+      const t = hora(i), h = t.getUTCHours(), x = I + w * i;
+      if (h === 0 && i > 0) dias += `<line class="h-dia" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${AR - 4}" y2="${H - B + 4}"/>`;
+      if (h === 12 && i >= 6 && i <= n - 6) dias += `<text class="g-eje" x="${x.toFixed(1)}" y="${H - 16}" text-anchor="middle">${DIA_CORTO[t.getUTCDay()]} ${t.getUTCDate()}</text><text class="g-eje h-medio" x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">mediodía</text>`;
+    }
+    const altas = rh.filter(v => v >= umbral).length;
+    return `<svg class="grafico humedad" viewBox="0 0 ${W} ${H}" role="img" aria-label="Humedad del aire hora por hora en las próximas ${n} horas. ${altas} horas con ${umbral} % o más.">
+      ${guias}${barras}${dias}
+      <line class="g-umbral" x1="${I}" x2="${W - D}" y1="${y(umbral).toFixed(1)}" y2="${y(umbral).toFixed(1)}"/>
+      <text class="g-eje h-umbral" x="${I - 6}" y="${(y(umbral) + 4).toFixed(1)}" text-anchor="end">${umbral} %</text>
+    </svg>`;
+  }
+
   /* ------------------------------------------------------------------ tira de riesgo */
   /* Una celda por hora. El riesgo se lee por color y también por altura, para quien no distingue los colores. */
   function tira(letras, k = -1) {
     return `<span class="tira" aria-hidden="true">${(letras || '').split('').map((c, i) => `<i class="${c}${i === k ? ' ahora' : ''}"></i>`).join('')}</span>`;
   }
 
-  return { cargarIconos, ico, vineta, grafico, horaEnGrafico, tira };
+  return { cargarIconos, ico, vineta, grafico, horaEnGrafico, graficoHumedad, tira };
 })();
