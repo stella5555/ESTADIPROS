@@ -664,7 +664,7 @@ function subtabContenido(e, n, p, f, ganado) {
   }).join('');
   const horas = n.horas.map((h, i) => `<span>${i % 2 ? '' : h.replace(' a. m.', 'a').replace(' p. m.', 'p')}</span>`).join('');
   const nota = ganado
-    ? `Para las crías usamos sensación térmica (temperatura + viento U y V del modelo: mín. viento ${e.viento} km/h → se siente como ${num(e.st)} °C). Avisamos desde ${num(u, 0)} °C.`
+    ? `Para las crías usamos la sensación térmica (temperatura + viento, U y V del modelo). A la hora más fría: viento de ${e.viento} km/h → se siente como ${num(e.st)} °C. Avisamos desde ${num(u, 0)} °C.`
     : `Tu ${p.nombre.toLowerCase()} (${f.nombre.toLowerCase()}) se daña desde ${num(e.critico, 0)} °C. Avisamos desde ${num(u, 0)} °C por el enfriamiento de la hoja.`;
   return `<div class="tira-cab"><span>Hora a hora (°C)</span><b id="tiraExacto">${esc(n.horas[k])} · ${num(serie[k])} °C</b></div><div class="tira">${tira}</div><div class="tira-horas">${horas}</div><p class="tira-nota">${esc(nota)}</p>`;
 }
