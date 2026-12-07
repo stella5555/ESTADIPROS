@@ -69,6 +69,20 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
   font-size: 0.78rem; font-weight: 700; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 .protegido-pill button { padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.25); font-size: 0.7rem; font-weight: 600; }
+.tutorial-mano { filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65)); }
+.tutorial-banner {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 10px 7px; background: rgba(10, 18, 46, 0.94); border-top: 1px solid rgba(159, 232, 255, 0.28);
+  font-size: 0.76rem; font-weight: 700; color: var(--hielo);
+}
+.tutorial-banner button {
+  padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12);
+  color: var(--tinta); font-size: 0.7rem; font-weight: 600; flex: none;
+}
+.tutorial-prog {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 0%;
+  background: var(--hielo); transition: width 0.08s linear;
+}
 
 /* Interacciones y animaciones dentro del SVG */
 .luna-grupo { cursor: grab; touch-action: none; }

@@ -20,7 +20,7 @@ const S = {
   hora: 0, fuente: Q.get('fuente') === 'gfs' ? 'gfs' : 'qasa', idioma: Q.get('idioma') || 'es', jugando: false,
   subtab: Q.get('abrir') || 'noche',
   punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
-  protegidos: guardado.protegidos || {},
+  protegidos: guardado.protegidos || {}, tutorialVisto: !!guardado.tutorial && !Q.has('tutorial'),
 };
 
 /* ------------------------------------------------------------------ relieve 3D */
@@ -272,6 +272,7 @@ window.addEventListener('resize', ajustarLienzo);
 /* Girar el relieve 3D con el dedo o el mouse, acercar con rueda/pellizco, tocar un punto para elegir sector. */
 const punteros = new Map(); let arrastre = null, pellizco = 0;
 lienzo.addEventListener('pointerdown', ev => {
+  detenerTutorial(false);
   lienzo.setPointerCapture(ev.pointerId); punteros.set(ev.pointerId, [ev.clientX, ev.clientY]);
   arrastre = { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, movido: false }; lienzo.classList.add('agarrando'); T3.intro = 0;
   if (punteros.size === 2) { const p = [...punteros.values()]; pellizco = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); }
@@ -329,7 +330,7 @@ const estaProtegido = () => !!S.protegidos[claveProtegido()];
 function recordar() {
   try {
     localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase, costo: S.costo, perdida: S.perdida,
-                                                   punto: S.punto ? [S.punto.fila, S.punto.columna] : null, protegidos: S.protegidos }));
+                                                   punto: S.punto ? [S.punto.fila, S.punto.columna] : null, protegidos: S.protegidos, tutorial: S.tutorialVisto }));
   } catch (e) { /* sin almacenamiento */ }
 }
 function aviso(txt, ms = 3200) { const a = $('#aviso'); a.textContent = txt; a.classList.remove('oculto'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.add('oculto'), ms); }
@@ -455,7 +456,7 @@ function enlazarEscenaChacra() {
   if (luna) {
     let arrastrandoLuna = false;
     luna.addEventListener('pointerdown', ev => {
-      ev.stopPropagation(); luna.setPointerCapture(ev.pointerId); arrastrandoLuna = true;
+      ev.stopPropagation(); detenerTutorial(false); luna.setPointerCapture(ev.pointerId); arrastrandoLuna = true;
       luna.classList.add('arrastrando'); S.jugando = false; $('#btnPlay').textContent = '▶';
     });
     luna.addEventListener('pointermove', ev => {
@@ -475,7 +476,7 @@ function enlazarEscenaChacra() {
     let dragManta = null;
     const zona = $('#zona-drop', svg), zonaTxt = $('#zona-drop-txt', svg);
     manta.addEventListener('pointerdown', ev => {
-      ev.stopPropagation(); manta.setPointerCapture(ev.pointerId);
+      ev.stopPropagation(); detenerTutorial(false); manta.setPointerCapture(ev.pointerId);
       const [sx, sy] = puntoSvg(svg, ev.clientX, ev.clientY);
       dragManta = { sx0: sx, sy0: sy, movido: false, sx, sy };
       manta.classList.add('arrastrando');
@@ -591,6 +592,11 @@ function pintarChacra() {
       </div>
       ${escenaHtml}
       ${protegido ? `<div class="protegido-pill">🛡️ Protegí mi chacra <button data-a="quitar-manta">Quitar</button></div>` : ''}
+      <div id="tutorialBanner" class="tutorial-banner oculto">
+        <span id="tutorialTxt"></span>
+        <button type="button" data-a="saltar-tutorial">Saltar</button>
+        <i id="tutorialProg" class="tutorial-prog"></i>
+      </div>
     </div>
 
     <div class="globo-alpaca ${e.c}">
@@ -704,8 +710,8 @@ function hablar(boton) {
 }
 
 /* ------------------------------------------------------------------ ventanas */
-function abrirModal(html) { $('#hoja').innerHTML = html; $('#modal').classList.remove('oculto'); }
-function cerrarModal() { $('#modal').classList.add('oculto'); }
+function abrirModal(html) { detenerTutorial(false); $('#hoja').innerHTML = html; $('#modal').classList.remove('oculto'); }
+function cerrarModal() { $('#modal').classList.add('oculto'); iniciarTutorialSiToca(); }
 $('#modal').addEventListener('click', ev => { if (ev.target.id === 'modal' || ev.target.closest('[data-cerrar]')) cerrarModal(); });
 
 function modalSector(filtro = '') {
@@ -840,6 +846,8 @@ function modalInfo() {
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('button, li[data-sector]'); if (!b) return;
   const d = b.dataset;
+  if (d.a === 'saltar-tutorial') { detenerTutorial(true); return; }
+  detenerTutorial(false);
   if (d.v) { S.vista = d.v; document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x === b)); detenerVoz(); pintar(); cargarReportes(); }
   else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; sincronizarFuente(); ponerHora(S.hora); }
   else if (d.a === 'sector') modalSector();
@@ -884,12 +892,134 @@ $('#btnPlay').addEventListener('click', () => {
   S.jugando = !S.jugando; $('#btnPlay').textContent = S.jugando ? '⏸' : '▶'; ultimo = 0;
   if (S.jugando) ponerHora(0);
 });
-$('#deslizador').addEventListener('input', ev => { S.jugando = false; $('#btnPlay').textContent = '▶'; ponerHora(+ev.target.value); });
+$('#deslizador').addEventListener('input', ev => { detenerTutorial(false); S.jugando = false; $('#btnPlay').textContent = '▶'; ponerHora(+ev.target.value); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') cerrarModal(); });
 setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.outerHTML = cuentaRegresiva(e); }, 30000);
 
 function sincronizarFuente() {
   document.querySelectorAll('#fuente button').forEach(x => x.classList.toggle('on', x.dataset.f === S.fuente));
+}
+
+/* ------------------------------------------------------------------ tutorial de 10 s (primer uso) */
+const TUT = { activo: false, raf: 0, t0: 0, horaBase: 0 };
+const easeTut = u => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+const lerpTut = (a, b, u) => a + (b - a) * u;
+
+function detenerTutorial(restaurarHora = false) {
+  if (!TUT.activo) return;
+  TUT.activo = false;
+  cancelAnimationFrame(TUT.raf);
+  const svg = $('#chacra-svg'), mano = svg && $('#tutorial-mano', svg), banner = $('#tutorialBanner');
+  if (mano) mano.classList.add('oculto');
+  if (banner) banner.classList.add('oculto');
+  if (svg) {
+    const luna = $('#luna-grupo', svg), manta = $('#manta-drag', svg), zona = $('#zona-drop', svg),
+          zonaTxt = $('#zona-drop-txt', svg), mantaPuesta = $('#manta-puesta', svg);
+    if (luna) luna.classList.remove('arrastrando');
+    if (zona) zona.classList.add('oculto');
+    if (zonaTxt) zonaTxt.classList.add('oculto');
+    if (manta) { manta.setAttribute('transform', 'translate(292, 198)'); manta.classList.toggle('oculto', estaProtegido()); }
+    if (mantaPuesta) mantaPuesta.classList.toggle('oculto', !estaProtegido());
+  }
+  if (restaurarHora && nocheActual()) ponerHora(TUT.horaBase);
+  else actualizarChacraHora();
+}
+
+function iniciarTutorialSiToca() {
+  if (TUT.activo || S.tutorialVisto || Q.has('quieto') || S.vista !== 'chacra' || !S.datos) return;
+  if (!$('#modal').classList.contains('oculto')) return;
+  const svg = $('#chacra-svg'); if (!svg) return;
+  S.tutorialVisto = true;
+  recordar();
+
+  const n = nocheActual(), e = evaluacion(); if (!n || !e) return;
+  const H = Math.max(1, n.horas.length - 1), ganado = perfilActual().tipo === 'ganado';
+  const kMin = limita(e.kmin, 0, H);
+  TUT.horaBase = S.hora;
+  TUT.activo = true;
+  TUT.t0 = performance.now();
+
+  const mano = $('#tutorial-mano', svg), pulso = $('#tutorial-pulso', svg),
+        banner = $('#tutorialBanner'), txt = $('#tutorialTxt'), prog = $('#tutorialProg'),
+        luna = $('#luna-grupo', svg), manta = $('#manta-drag', svg),
+        zona = $('#zona-drop', svg), zonaTxt = $('#zona-drop-txt', svg),
+        mantaPuesta = $('#manta-puesta', svg), escarcha = $('#capa-escarcha', svg),
+        cria = $('#cria-grupo', svg);
+  if (!mano || !banner) { TUT.activo = false; return; }
+  mano.classList.remove('oculto');
+  banner.classList.remove('oculto');
+
+  const posLuna = h => {
+    const f = limita(h / H, 0, 1);
+    return [48 + 364 * f, 96 - 124 * f * (1 - f)];
+  };
+  const tx = ganado ? 62 : 184, ty = ganado ? 158 : 189;
+  const mx0 = 310, my0 = 208;
+
+  const paso = ahora => {
+    if (!TUT.activo || !document.body.contains(svg)) { TUT.activo = false; return; }
+    const dt = ahora - TUT.t0;
+    if (dt >= 10000) { detenerTutorial(true); return; }
+    if (prog) prog.style.width = (dt / 100).toFixed(1) + '%';
+
+    if (dt < 5000) {
+      txt.textContent = '👆 1/2 · Arrastra la luna para ver cada hora';
+      const p = dt / 5000, [lxBase, lyBase] = posLuna(TUT.horaBase);
+      let hx, hy, grab = false, h = TUT.horaBase;
+      if (p < 0.14) {
+        const u = easeTut(p / 0.14);
+        hx = lerpTut(lxBase - 32, lxBase, u); hy = lerpTut(lyBase + 32, lyBase, u);
+      } else if (p < 0.44) {
+        grab = true;
+        h = lerpTut(TUT.horaBase, 0.12 * H, easeTut((p - 0.14) / 0.30));
+        [hx, hy] = posLuna(h);
+      } else if (p < 0.76) {
+        grab = true;
+        h = lerpTut(0.12 * H, 0.86 * H, easeTut((p - 0.44) / 0.32));
+        [hx, hy] = posLuna(h);
+      } else if (p < 0.90) {
+        grab = true;
+        h = lerpTut(0.86 * H, kMin, easeTut((p - 0.76) / 0.14));
+        [hx, hy] = posLuna(h);
+      } else {
+        h = kMin;
+        const [lx, ly] = posLuna(kMin), u = easeTut((p - 0.90) / 0.10);
+        hx = lerpTut(lx, mx0, u); hy = lerpTut(ly, my0, u);
+      }
+      if (luna) luna.classList.toggle('arrastrando', grab);
+      if (Math.abs(S.hora - h) > 0.01) ponerHora(h);
+      mano.setAttribute('transform', `translate(${hx.toFixed(1)}, ${hy.toFixed(1)})`);
+      if (pulso) pulso.setAttribute('opacity', grab ? (0.45 + 0.35 * Math.sin(dt / 90)).toFixed(2) : '0');
+    } else {
+      txt.textContent = ganado ? '👆 2/2 · Arrastra la manta al cobertizo' : '👆 2/2 · Arrastra la manta sobre tu chacra';
+      if (luna) luna.classList.remove('arrastrando');
+      const p = (dt - 5000) / 5000;
+      let hx = mx0, hy = my0, grab = false;
+      if (p < 0.10) {
+        grab = true;
+        if (manta) { manta.classList.toggle('oculto', estaProtegido()); manta.setAttribute('transform', 'translate(292, 198)'); }
+        if (zona) zona.classList.add('oculto'); if (zonaTxt) zonaTxt.classList.add('oculto');
+      } else if (p < 0.56) {
+        grab = true;
+        const u = easeTut((p - 0.10) / 0.46);
+        hx = lerpTut(mx0, tx, u); hy = lerpTut(my0, ty, u) - 24 * Math.sin(Math.PI * u);
+        if (zona) zona.classList.remove('oculto'); if (zonaTxt) zonaTxt.classList.remove('oculto');
+        if (manta) { manta.classList.remove('oculto'); manta.setAttribute('transform', `translate(${(hx - 18).toFixed(1)}, ${(hy - 10).toFixed(1)})`); }
+      } else {
+        const u = (p - 0.56) / 0.44;
+        hx = tx; hy = ty - 6 * Math.sin(Math.PI * Math.min(1, u * 2));
+        if (zona) zona.classList.add('oculto'); if (zonaTxt) zonaTxt.classList.add('oculto');
+        if (manta) manta.classList.add('oculto');
+        if (mantaPuesta) mantaPuesta.classList.remove('oculto');
+        if (escarcha) escarcha.classList.remove('helando');
+        if (cria && ganado) cria.setAttribute('transform', 'translate(56, 169) scale(0.84)');
+      }
+      mano.setAttribute('transform', `translate(${hx.toFixed(1)}, ${hy.toFixed(1)})`);
+      if (pulso) pulso.setAttribute('opacity', grab ? (0.45 + 0.35 * Math.sin(dt / 90)).toFixed(2) : '0');
+    }
+    TUT.raf = requestAnimationFrame(paso);
+  };
+  TUT.raf = requestAnimationFrame(paso);
 }
 
 /* ------------------------------------------------------------------ arranque */
@@ -912,4 +1042,5 @@ window.addEventListener('pageshow', ev => { if (ev.persisted && !Q.has('fuente')
   else if (S.datos && guardado.punto && !Q.has('sector')) await elegirPunto(guardado.punto[0], guardado.punto[1]);
   if (S.bienvenida && S.datos) modalSector();
   else if (Q.get('modal') === 'info') modalInfo(); else if (Q.get('modal') === 'sector') modalSector(); else if (Q.get('modal') === 'perfil') modalPerfil(); else if (Q.get('modal') === 'escalar') modalEscalar();
+  else iniciarTutorialSiToca();
 })();

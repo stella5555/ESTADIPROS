@@ -244,6 +244,15 @@ window.QASA_ARTE = (() => {
           <circle cx="-3" cy="-2" r="2" fill="rgba(220, 195, 130, 0.45)"/>
           <circle cx="3" cy="3" r="1.5" fill="rgba(220, 195, 130, 0.45)"/>
         </g>
+
+        <!-- Manito del tutorial de primer uso -->
+        <g id="tutorial-mano" class="tutorial-mano oculto" transform="translate(230, 51)" pointer-events="none">
+          <circle id="tutorial-pulso" cx="0" cy="0" r="12" fill="none" stroke="#9fe8ff" stroke-width="2.2" opacity="0"/>
+          <g transform="translate(-6, 0)">
+            <path d="M4,2 C4,-1 8,-1 8,2 L8,11 C9,9.5 12,10 12,12.5 L12,13.5 C13,12 16,12.5 16,15 L16,16 C17,15 19.5,15.5 19.5,18 L19.5,24 C19.5,29.5 15.5,33 10.5,33 L7.5,33 C4,33 1.5,30.5 0,27 L-4,20 C-5,18 -3,16 -1,17 L3,20 L3,2 Z"
+                  fill="#ffffff" stroke="#0d1330" stroke-width="1.6" stroke-linejoin="round"/>
+          </g>
+        </g>
       </svg>`;
   }
 
