@@ -1,0 +1,48 @@
+{
+ "modelo": "E13 · 20 redes + ridge RBF + ridge lineal + modelo de las 00 UTC",
+ "validacion": "16 al 30 de junio de 2024 (época seca)",
+ "sectores": 49,
+ "horas": 336,
+ "humedad_alta_pct": 90,
+ "horas_sector": 16464,
+ "horas_humedas_observadas": 1678,
+ "horas_humedas": {
+  "modelo": {
+   "aciertos": 603,
+   "se_escapan": 1075,
+   "falsas": 212,
+   "detecta_pct": 36,
+   "falsas_pct": 26,
+   "rmse_humedad": 8.7,
+   "sesgo_en_horas_humedas": -9.0
+  },
+  "gfs": {
+   "aciertos": 528,
+   "se_escapan": 1150,
+   "falsas": 1382,
+   "detecta_pct": 31,
+   "falsas_pct": 72,
+   "rmse_humedad": 15.6,
+   "sesgo_en_horas_humedas": -10.1
+  }
+ },
+ "unidades_de_tizon": {
+  "resistencia": "S",
+  "periodos_sector": 588,
+  "observado": {
+   "unidades": 15,
+   "periodos_con_unidades": 12
+  },
+  "modelo": {
+   "unidades": 29,
+   "periodos_con_unidades": 20,
+   "coinciden_con_lo_observado": 4
+  },
+  "gfs": {
+   "unidades": 26,
+   "periodos_con_unidades": 16,
+   "coinciden_con_lo_observado": 2
+  }
+ },
+ "nota": "Medido con la data oficial (train.npz) en fechas que el modelo no vio. Junio es época seca y fría: hay pocas horas húmedas y casi no hay unidades de tizón, así que estas cifras dicen poco de la época de lluvias, que no se pudo medir con fechas sin ver."
+}
