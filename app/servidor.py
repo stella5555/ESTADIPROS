@@ -65,6 +65,7 @@ def modelo():
 
 def malla():
     return dict(filas=DEM.shape[0], columnas=DEM.shape[1], dem=[int(v) for v in DEM.ravel()],
+                lats=[round(float(v), 5) for v in STATIC["wrf_lats"]], lons=[round(float(v), 5) for v in STATIC["wrf_lons"]],
                 sectores=[dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"]) for s in SECTORES],
                 perfiles={p: dict(nombre=d["nombre"], emoji=EMOJIS[p], tipo=d["tipo"], fuente=d["fuente"],
                                   fases=[dict(clave=f, nombre=v["nombre"], emoji=EMOJIS[f], critico=v["critico"], fuerte=v["fuerte"]) for f, v in d["fases"].items()])

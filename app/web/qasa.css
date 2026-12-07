@@ -249,9 +249,13 @@ h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; colo
 .opciones button:hover, .opciones button.on { border-color: var(--hielo); background: rgba(159, 232, 255, 0.12); }
 .opciones button small { display: block; color: var(--tenue); font-weight: 500; }
 .azulejos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.azulejos.cuatro { grid-template-columns: repeat(2, 1fr); }
 .azulejos button { padding: 14px 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; font-weight: 700; font-size: 0.9rem; }
 .azulejos button .em { display: block; font-size: 2.3rem; margin-bottom: 4px; }
+.azulejos button small { display: block; font-size: 0.72rem; font-weight: 500; color: var(--tenue); margin-top: 2px; }
 .azulejos button.on { border-color: var(--hielo); background: rgba(159, 232, 255, 0.14); }
+.boton.ubi { width: 100%; margin-bottom: 8px; background: rgba(159, 232, 255, 0.14); border-color: rgba(159, 232, 255, 0.4); color: var(--hielo); }
+.ubi-msg { margin: 0 0 8px; font-size: 0.84rem !important; color: var(--ambar) !important; font-weight: 600; }
 .hoja ol, .hoja ul { padding-left: 1.2rem; margin: 8px 0; color: #dbe2f7; font-size: 0.94rem; }
 .hoja li { margin-bottom: 6px; }
 .hoja .tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }

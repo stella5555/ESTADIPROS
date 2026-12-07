@@ -19,6 +19,7 @@ const S = {
   malla: null, datos: null, noche: 0, reportes: [],
   modo: Q.get('modo') === 'caso' ? 'caso' : 'vivo', vista: Q.get('vista') === 'muni' ? 'muni' : 'chacra',
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion',
+  faseNoSe: !!guardado.faseNoSe,
   hora: 0, fuente: Q.get('fuente') === 'gfs' ? 'gfs' : 'qasa', idioma: Q.get('idioma') || 'es', jugando: false,
   subtab: Q.get('abrir') || 'noche', provincia: Q.get('provincia') || '',
   punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
@@ -322,6 +323,7 @@ const evaluacion = () => { const n = nocheActual(); if (!n) return null; return 
 const ordenMuni = evs => evs.map((_, k) => k).sort((a, b) => (evs[b].p - evs[a].p) || (evs[a].v - evs[b].v));
 const perfilActual = () => S.malla.perfiles[S.perfil];
 const faseActual = () => perfilActual().fases.find(f => f.clave === S.fase) || perfilActual().fases[0];
+const faseMasSensible = p => p.fases.reduce((a, b) => (b.critico > a.critico ? b : a), p.fases[0]).clave;
 const fechaCaso = () => { const [a, m, d] = S.malla.caso_real.split('-'); return +d + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1] + ' ' + a; };
 
 function claveProtegido() {
@@ -333,7 +335,7 @@ const estaProtegido = () => !!S.protegidos[claveProtegido()];
 
 function recordar() {
   try {
-    localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase, costo: S.costo, perdida: S.perdida,
+    localStorage.setItem('qasa', JSON.stringify({ sector: S.malla.sectores[S.sector].nombre, perfil: S.perfil, fase: S.fase, faseNoSe: S.faseNoSe, costo: S.costo, perdida: S.perdida,
                                                    punto: S.punto ? [S.punto.fila, S.punto.columna] : null, protegidos: S.protegidos, tutorial: S.tutorialVisto }));
   } catch (e) { /* sin almacenamiento */ }
 }
@@ -404,6 +406,44 @@ async function traerPunto(fila, columna) {
 async function elegirPunto(fila, columna) {
   try { await traerPunto(fila, columna); } catch (e) { return aviso('No se pudo leer ese punto. Inténtalo otra vez.'); }
   recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); ponerHora(S.hora);
+}
+
+function ubicarEnMalla(lat, lon) {
+  const lats = S.malla && S.malla.lats, lons = S.malla && S.malla.lons;
+  if (!lats || !lons || !lats.length || !lons.length) return null;
+  const tol = 0.015;
+  if (lat < lats[0] - tol || lat > lats[lats.length - 1] + tol || lon < lons[0] - tol || lon > lons[lons.length - 1] + tol) {
+    return { fuera: true };
+  }
+  let fila = 0, df = 1e9, columna = 0, dc = 1e9;
+  lats.forEach((v, i) => { const d = Math.abs(v - lat); if (d < df) { df = d; fila = i; } });
+  lons.forEach((v, j) => { const d = Math.abs(v - lon); if (d < dc) { dc = d; columna = j; } });
+  return { fuera: false, fila, columna };
+}
+
+function usarMiUbicacion() {
+  const msgEl = $('#ubiMsg');
+  const avisarUbi = txt => {
+    if (msgEl) { msgEl.textContent = txt; msgEl.classList.remove('oculto'); }
+    aviso(txt, 4200);
+  };
+  if (!navigator.geolocation) return avisarUbi('Tu navegador no permite obtener la ubicación.');
+  if (msgEl) { msgEl.textContent = 'Buscando tu ubicación…'; msgEl.classList.remove('oculto'); }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const res = ubicarEnMalla(pos.coords.latitude, pos.coords.longitude);
+    if (!res) return avisarUbi('Espera un segundo a que cargue el mapa.');
+    if (res.fuera) return avisarUbi('Qasa todavía no cubre tu zona (solo Cordillera Blanca)');
+    await elegirPunto(res.fila, res.columna);
+    if (!$('#modal').classList.contains('oculto')) {
+      if (S.bienvenida) { S.bienvenida = false; modalPerfil(); } else cerrarModal();
+    }
+    aviso(`Ubicación lista: ${lugar().nombre} (${miles(lugar().altura)} m).`);
+  }, err => {
+    const txt = err && err.code === 1
+      ? 'Activa el permiso de ubicación en tu navegador para usar este botón.'
+      : 'No se pudo obtener tu ubicación. Elige tu sector de la lista.';
+    avisarUbi(txt);
+  }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
 }
 
 /* ------------------------------------------------------------------ Chacra viva (actualización 60fps sin recrear el SVG) */
@@ -524,9 +564,10 @@ function marcarProtegido(si) {
 /* ------------------------------------------------------------------ panel */
 function fichas(conSector) {
   const s = lugar(), p = perfilActual(), f = faseActual(), n = S.datos.noches;
+  const faseTxt = S.faseNoSe ? 'No sé · más sensible' : f.nombre.replace(/\s*\(.*\)/, '');
   let h = '<div class="fichas">';
-  if (conSector) h += `<button class="ficha" data-a="sector">📍 <span>${esc(s.nombre)} <small>· ${miles(s.altura)} m</small></span><span class="cambia">▼</span></button>`;
-  h += `<button class="ficha" data-a="perfil">${p.emoji} <span>${esc(p.nombre)} <small>· ${esc(f.nombre.replace(/\s*\(.*\)/, ''))}</small></span><span class="cambia">▼</span></button></div>`;
+  if (conSector) h += `<button class="ficha" data-a="sector">📍 <span>${esc(s.nombre)} <small>· ${miles(s.altura)} m</small></span><span class="cambia">▼</span></button><button class="ficha" data-a="ubicacion" title="Usar la celda de 3 km más cercana a tu ubicación">🧭 <span>Usar mi ubicación</span></button>`;
+  h += `<button class="ficha" data-a="perfil">${p.emoji} <span>${esc(p.nombre)} <small>· ${esc(faseTxt)}</small></span><span class="cambia">▼</span></button></div>`;
   if (n.length > 1) h += '<div class="noches">' + n.map((x, k) => `<button data-noche="${k}" class="${k === S.noche ? 'on' : ''}">${esc(x.nombre)}</button>`).join('') + '</div>';
   return h;
 }
@@ -787,17 +828,22 @@ function modalSector(filtro = '') {
   if ($('#listaSectores')) { $('#listaSectores').innerHTML = cuerpo || '<p>No hay sectores con ese nombre.</p>'; return; }
   abrirModal(`<h3>${S.bienvenida ? '❄ Hola. ¿Dónde está tu chacra?' : '¿Dónde está tu chacra?'}<button data-cerrar>✕</button></h3>
     ${S.bienvenida ? '<p style="margin-top:0">Qasa te dice si esta noche hiela ahí y hasta qué hora puedes proteger.</p>' : ''}
+    <button type="button" class="boton ancho ubi" id="btnUbicacion" data-a="ubicacion">📍 Usar mi ubicación</button>
+    <p id="ubiMsg" class="ubi-msg oculto"></p>
     <input type="search" id="buscaSector" placeholder="Escribe tu pueblo o sector" autocomplete="off">
     <p style="margin:0 0 4px;color:var(--tenue);font-size:.82rem">¿No está en la lista? Cierra esta ventana y toca el lugar exacto en el relieve.</p><div id="listaSectores">${cuerpo}</div>`);
   $('#buscaSector').addEventListener('input', ev => modalSector(ev.target.value));
 }
 
 function modalPerfil() {
-  const ps = S.malla.perfiles, p = perfilActual();
+  const ps = S.malla.perfiles, p = perfilActual(), esCultivo = p.tipo === 'cultivo';
+  const fSensible = p.fases.find(f => f.clave === faseMasSensible(p)) || p.fases[0];
+  const fasesHtml = p.fases.map(f => `<button data-fase="${f.clave}" class="${!S.faseNoSe && f.clave === S.fase ? 'on' : ''}"><span class="em">${f.emoji}</span>${esc(f.nombre)}</button>`).join('')
+    + (esCultivo ? `<button data-fase="no_se" class="${S.faseNoSe ? 'on' : ''}"><span class="em">🤷</span>No sé<small>Usa ${esc(fSensible.nombre.replace(/\s*\(.*\)/, '').toLowerCase())}</small></button>` : '');
   abrirModal(`<h3>¿Qué quieres proteger?<button data-cerrar>✕</button></h3>
     <div class="azulejos">${Object.entries(ps).map(([k, v]) => `<button data-perfil="${k}" class="${k === S.perfil ? 'on' : ''}"><span class="em">${v.emoji}</span>${esc(v.nombre)}</button>`).join('')}</div>
     <div class="grupo">${p.tipo === 'ganado' ? '¿Qué edad tienen?' : '¿En qué etapa está?'}</div>
-    <div class="azulejos">${p.fases.map(f => `<button data-fase="${f.clave}" class="${f.clave === S.fase ? 'on' : ''}"><span class="em">${f.emoji}</span>${esc(f.nombre)}</button>`).join('')}</div>
+    <div class="azulejos ${esCultivo ? 'cuatro' : ''}">${fasesHtml}</div>
     <div class="acciones">
       <button class="boton" data-a="escalar">🚀 Otros usos (mismo modelo)</button>
       <button class="boton" data-cerrar>Listo</button>
@@ -913,6 +959,7 @@ document.addEventListener('click', async ev => {
   if (d.v) { S.vista = d.v; document.querySelectorAll('#vista button').forEach(x => x.classList.toggle('on', x === b)); detenerVoz(); pintar(); cargarReportes(); }
   else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; sincronizarFuente(); pintar(); ponerHora(S.hora); }
   else if (d.a === 'sector') modalSector();
+  else if (d.a === 'ubicacion') usarMiUbicacion();
   else if (d.a === 'perfil') modalPerfil();
   else if (d.a === 'escalar') modalEscalar();
   else if (d.a === 'voz') hablar(b);
@@ -927,8 +974,12 @@ document.addEventListener('click', async ev => {
     const enModal = !!b.closest('#modal'); elegirSector(+d.sector);
     if (enModal && S.bienvenida) { S.bienvenida = false; modalPerfil(); } else if (enModal) cerrarModal();
   }
-  else if (d.perfil) { S.perfil = d.perfil; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora); }
-  else if (d.fase) { S.fase = d.fase; recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora); }
+  else if (d.perfil) { S.perfil = d.perfil; S.faseNoSe = false; S.fase = (perfilActual().fases.find(f => f.clave === 'floracion') || perfilActual().fases[0]).clave; recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora); }
+  else if (d.fase) {
+    if (d.fase === 'no_se') { S.faseNoSe = true; S.fase = faseMasSensible(perfilActual()); }
+    else { S.faseNoSe = false; S.fase = d.fase; }
+    recordar(); modalPerfil(); S.hora = evaluacion().kmin; pintar(); ponerHora(S.hora);
+  }
   else if (d.rep) {
     const [hubo, dano] = d.rep.split('|'), n = nocheActual();
     document.querySelectorAll('[data-rep]').forEach(x => { x.disabled = true; });
