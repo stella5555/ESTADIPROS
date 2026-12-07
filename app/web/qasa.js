@@ -825,6 +825,8 @@ document.addEventListener('keydown', ev => {
 window.matchMedia('(min-width: 1000px)').addEventListener('change', () => pintar());
 setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.outerHTML = cuentaRegresiva(e); }, 30000);
 setInterval(() => { if (!document.hidden && S.datos) cargarCampo(); }, 10000);
+/* Al volver a esta pestaña (por ejemplo, de la del agricultor a la del municipio) los avisos se piden de inmediato, sin esperar el ciclo. */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.datos) cargarCampo(); });
 
 /* ------------------------------------------------------------------ arranque */
 (async function iniciar() {
