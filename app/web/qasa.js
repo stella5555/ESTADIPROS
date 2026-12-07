@@ -579,15 +579,35 @@ function cuentaRegresiva(e) {
   return `<div class="cuenta">⏳ Quedan ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min</div>`;
 }
 
+function explicarChacra(e, s) {
+  const huaraz = S.malla && S.malla.sectores.find(x => x.nombre === 'Huaraz');
+  const difAlt = huaraz ? s.altura - huaraz.altura : 0;
+  let relHuaraz = '';
+  if (huaraz && s.nombre !== 'Huaraz') {
+    if (Math.abs(difAlt) < 50) relHuaraz = ', casi a la misma altura que Huaraz';
+    else if (difAlt > 0) relHuaraz = `, ${miles(difAlt)} m más alta que Huaraz`;
+    else relHuaraz = `, ${miles(-difAlt)} m más baja que Huaraz`;
+  }
+  const difT = e.tmin - e.gfs;
+  const dirT = difT < -0.05 ? `${num(Math.abs(difT))} °C más frío` : difT > 0.05 ? `${num(Math.abs(difT))} °C más cálido` : 'casi igual';
+  const esGanado = perfilActual().tipo === 'ganado';
+  const extraViento = esGanado && (e.viento >= 5 || e.st < e.tmin - 0.05)
+    ? ` Con viento de ${e.viento} km/h (U y V del modelo), la sensación térmica baja a ${num(e.st)} °C.`
+    : '';
+  return `Tu chacra está a ${miles(s.altura)} m${relHuaraz}. El pronóstico global de 27 km dice ${num(e.gfs)} °C; Qasa a 3 km dice ${num(e.tmin)} °C (${dirT}).${extraViento}`;
+}
+
 function subtabContenido(e, n, p, f, ganado) {
   const k = Math.round(S.hora), u = e.umbral;
   if (S.subtab === 'porque') {
+    const exp = explicarChacra(e, lugar());
     return `
       <div class="comparar">
         <div><b>${num(e.gfs)} °C</b><span>Pronóstico global solo · 27 km</span></div>
         <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · 3 km</span></div>
       </div>
-      <p>${esc(e.porque)}</p>`;
+      <p>${esc(exp)}</p>
+      <p style="margin-top:6px;color:var(--tenue);font-size:.76rem">${esc(e.porque)}</p>`;
   }
   if (S.subtab === 'costo') {
     return `
@@ -666,6 +686,7 @@ function pintarChacra() {
       <div class="acciones-fila">
         <button class="boton-mini" data-a="voz">🔊 Escuchar</button>
         <a class="boton-mini wsp" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">💬 WhatsApp</a>
+        <button type="button" class="boton-mini" data-a="porque-chacra">🔍 ¿Por qué en mi chacra?</button>
         ${!protegido ? `<button class="boton-mini proteger" data-a="proteger">🛡️ ${ganado ? 'Guardar crías' : 'Cubrir chacra'}</button>` : ''}
       </div>
     </div>
@@ -850,6 +871,21 @@ function modalPerfil() {
     </div>`);
 }
 
+function modalPorqueChacra() {
+  const n = nocheActual(), e = evaluacion(), s = lugar();
+  if (!n || !e) return aviso('Espera un segundo a que cargue el pronóstico.');
+  const exp = explicarChacra(e, s);
+  abrirModal(`<h3>¿Por qué en mi chacra?<button data-cerrar>✕</button></h3>
+    <p style="margin-top:0"><b>${esc(s.nombre)}</b> (${esc(s.provincia)}) · ${esc(n.nombre)}</p>
+    <div class="comparar">
+      <div><b>${num(e.gfs)} °C</b><span>Pronóstico global · 27 km</span></div>
+      <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · 3 km</span></div>
+    </div>
+    <p>${esc(exp)}</p>
+    <p style="font-size:.86rem;color:var(--tenue)">${esc(e.porque)}</p>
+    <div class="acciones"><button class="boton ancho" data-cerrar>Entendido</button></div>`);
+}
+
 function modalEscalar() {
   const n = nocheActual(), e = evaluacion(), s = lugar();
   if (!n || !e) return aviso('Espera un segundo a que cargue el pronóstico.');
@@ -961,6 +997,7 @@ document.addEventListener('click', async ev => {
   else if (d.a === 'sector') modalSector();
   else if (d.a === 'ubicacion') usarMiUbicacion();
   else if (d.a === 'perfil') modalPerfil();
+  else if (d.a === 'porque-chacra') modalPorqueChacra();
   else if (d.a === 'escalar') modalEscalar();
   else if (d.a === 'voz') hablar(b);
   else if (d.a === 'caso') { S.modo = 'caso'; cargarDatos(); }
