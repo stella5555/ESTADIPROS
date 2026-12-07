@@ -1,58 +1,77 @@
-/* Qasa · Paleta visual y tipografía.
-   Archivo pensado para ajustar colores, brillos y bordes sin tocar la lógica ni los cálculos. */
+/* Qasa · Colores y medidas.
+   Dos ambientes: "oscuro" (la noche, para el agricultor en su celular) y "claro" (el municipio, que además se imprime).
+   El ambiente lo pone qasa.js en <html data-tema="...">. Para cambiar un color basta tocarlo aquí. */
+
 :root {
-  /* Semáforo de riesgo */
-  --rojo: #ff5d52;
-  --ambar: #ffb224;
-  --verde: #3fd08a;
-  --hielo: #9fe8ff;
+  --fuente: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: Consolas, "Lucida Console", "Courier New", monospace;
+  --radio: 14px;
+  --radio-chico: 10px;
 
-  /* Superficies y texto */
-  --tinta: #f3f6ff;
-  --tenue: #a9b4d6;
-  --vidrio: rgba(14, 20, 44, 0.76);
-  --borde: rgba(255, 255, 255, 0.13);
-  --radio: 20px;
+  /* Semáforo sólido: el fondo y el texto que va encima. Siempre se acompaña de un ícono y una palabra. */
+  --rojo: #c8322b;   --sobre-rojo: #ffffff;
+  --ambar: #ffb224;  --sobre-ambar: #1d1400;
+  --verde: #1f7a48;  --sobre-verde: #ffffff;
 
-  /* Cielo dinámico de la noche (se ajusta hora por hora) */
-  --cielo-a: #070a1c;
-  --cielo-b: #101a44;
-  --cielo-c: #1d2a5e;
+  /* Tejido andino: solo adorno (la manta de la escena). */
+  --tejido-1: #c92e3d;
+  --tejido-2: #f4b731;
+  --tejido-3: #e28743;
 
-  /* Chacra viva y personaje (editables por diseño) */
-  --escena-cielo-arriba: #09102b;
-  --escena-cielo-abajo: #1c2e66;
-  --escena-cerro-lejano: #1a274d;
-  --escena-cerro-cerca: #233459;
-  --escena-pasto: #284b3a;
-  --escena-tierra: #4f3728;
-  --escena-surco: #3a261a;
-  --escena-hoja: #389e5c;
-  --escena-hoja-oscura: #246e3e;
-  --escena-flor-papa: #d9b8ff;
-  --escena-choclo: #f4c542;
-  --escena-escarcha: #d8f5ff;
+  /* Pantalla de un celular básico (vista previa del SMS). */
+  --lcd: #c9d6b8;
+  --sobre-lcd: #1c2414;
+}
 
-  /* Cobertizo y cría */
-  --cobertizo-pared: #7c5c46;
-  --cobertizo-techo: #b88b4a;
-  --cobertizo-luz: #ffd982;
+:root,
+:root[data-tema="oscuro"] {
+  color-scheme: dark;
+  --fondo: #0b1026;
+  --sup: #141b3d;            /* tarjetas */
+  --sup-2: #1d2755;          /* botones y zonas hundidas */
+  --borde: #33407a;          /* separadores */
+  --borde-fuerte: #6676bd;   /* contorno de botones y campos */
+  --tinta: #f4f6ff;
+  --tenue: #c0c9e8;
+  --acento: #9fe8ff;         /* hielo: lo que se puede tocar y lo elegido */
+  --sobre-acento: #06243a;
 
-  /* Alpaca guía */
-  --alpaca-lana: #f5efe6;
-  --alpaca-sombra: #dfd2c0;
-  --alpaca-cara: #e8dac6;
-  --alpaca-chullo-a: #d93b48;
-  --alpaca-chullo-b: #f4b731;
-  --alpaca-poncho-a: #9e2a3b;
-  --alpaca-poncho-b: #e28743;
-  --alpaca-poncho-c: #2e8b8b;
+  /* Semáforo como texto o trazo sobre fondo oscuro. */
+  --t-rojo: #ff8a80;
+  --t-ambar: #ffc24d;
+  --t-verde: #5fdc9b;
+  /* Semáforo en celdas pequeñas (tira de la noche, franjas del gráfico). */
+  --c-rojo: #e5483d;
+  --c-ambar: #f5a623;
+  --c-verde: #3f7f68;
 
-  /* Manta andina */
-  --manta-fondo: #b63245;
-  --manta-franja-a: #f4b942;
-  --manta-franja-b: #2c9c8c;
-  --manta-franja-c: #f7efe2;
+  --hielo: #8fdcff;
+  --frio: rgba(96, 168, 255, .5);
+  --sombra: 0 12px 32px rgba(0, 0, 0, .5);
+  --velo: rgba(4, 7, 20, .74);
+}
 
-  font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+:root[data-tema="claro"] {
+  color-scheme: light;
+  --fondo: #f3f4f8;
+  --sup: #ffffff;
+  --sup-2: #e9ecf5;
+  --borde: #cfd4e3;
+  --borde-fuerte: #7d86a6;
+  --tinta: #131936;
+  --tenue: #4a5373;
+  --acento: #1d3a8a;
+  --sobre-acento: #ffffff;
+
+  --t-rojo: #a8231d;
+  --t-ambar: #8a5300;
+  --t-verde: #17663a;
+  --c-rojo: #d93a30;
+  --c-ambar: #f0a020;
+  --c-verde: #9bc9b0;
+
+  --hielo: #3d9be0;
+  --frio: rgba(70, 150, 235, .4);
+  --sombra: 0 12px 32px rgba(19, 25, 54, .22);
+  --velo: rgba(19, 25, 54, .5);
 }
