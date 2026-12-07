@@ -62,6 +62,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--e11", default=os.path.join(DATA, "subs", "e11")); ap.add_argument("--nn", default=os.path.join(DATA, "kaggle_v6"))
     ap.add_argument("--out", default=E2.SUBS); ap.add_argument("--semillas", type=int, default=5)
+    # Para poner el modelo de las 00 UTC encima de otra mezcla: --base es el prefijo de sus archivos _val.npy y _test.npy en --e11
+    ap.add_argument("--base", default="E11_red_ridge"); ap.add_argument("--nombre", default="E13_hora0")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     tr = np.load(os.path.join(DATA, "train.npz")); te = np.load(os.path.join(DATA, "test.npz")); st = np.load(os.path.join(DATA, "static.npz"))
     X, Y, Xte = tr["X"].astype(np.float64), tr["Y"].astype(np.float64), te["X"].astype(np.float64)
@@ -89,13 +91,13 @@ def main():
     print("  redes           ", rel0(Pnn).round(3)); print("  ridge dedicado  ", rel0(Pd).round(3), "kernel y lambda:", [(k, round(l, 5)) for k, l in eleg])
     print("  dedicado + redes", rel0(P0).round(3), "peso de las redes:", w, flush=True)
 
-    E11v = np.load(os.path.join(a.e11, "E11_red_ridge_val.npy")).astype(np.float64); E13v = E11v.copy(); E13v[en_val] = P0
+    E11v = np.load(os.path.join(a.e11, f"{a.base}_val.npy")).astype(np.float64); E13v = E11v.copy(); E13v[en_val] = P0
     print("  E11 a las 00 UTC", rel0(E11v[en_val]).round(3))
     todas, tres = np.ones(len(hv), bool), hv % 3 == 0
     s11, s13 = score(E11v, todas), score(E13v, todas); k11, k13 = score(E11v, tres), score(E13v, tres)
     print(f"validación, todas las horas:        E11 {s11[0]:.4f} -> E13 {s13[0]:.4f}   {s13[1].round(4)}")
     print(f"validación, horas que evalúa Kaggle: E11 {k11[0]:.4f} -> E13 {k13[0]:.4f}   {k13[1].round(4)}", flush=True)
-    np.save(os.path.join(a.out, "E13_hora0_val.npy"), E13v.astype(np.float32))
+    np.save(os.path.join(a.out, f"{a.nombre}_val.npy"), E13v.astype(np.float32))
 
     # 2) Test: se reajusta con todas las 00 UTC del train y se reemplazan solo las 00 UTC del test
     ia, ib = np.where(h == HORA)[0], np.where(hte == HORA)[0]
@@ -104,15 +106,15 @@ def main():
     red = os.path.join(a.nn, "E6789_red_v6_test.npy")
     Pnt = (np.load(red).astype(np.float64) if os.path.exists(red) else
            np.mean([np.load(os.path.join(a.nn, f"{k}full_s{s}_test.npy")).astype(np.float64) for k in CFG for s in range(a.semillas)], 0))[ib]
-    P = np.load(os.path.join(a.e11, "E11_red_ridge_test.npy")).astype(np.float64)
+    P = np.load(os.path.join(a.e11, f"{a.base}_test.npy")).astype(np.float64)
     antes = P[ib].copy()
     P[ib] = np.stack([w[v] * Pnt[..., v] + (1 - w[v]) * Pd[..., v] for v in range(4)], -1); P[..., 0] = np.clip(P[..., 0], 0, 100)
     print(f"test: {len(ib)} horas de las 00 UTC reemplazadas ({len(ia)} días de train) · cambio medio absoluto [RH T U V]:", np.abs(P[ib] - antes).mean((0, 1, 2)).round(2))
     E2.SUBS = a.out
-    E2.write_sub(P.astype(np.float32), tte, "E13_hora0"); np.save(os.path.join(a.out, "E13_hora0_test.npy"), P.astype(np.float32))
+    E2.write_sub(P.astype(np.float32), tte, a.nombre); np.save(os.path.join(a.out, f"{a.nombre}_test.npy"), P.astype(np.float32))
     json.dump({"hora_utc": HORA, "ancho_rbf": ANCHO, "kernel": [k for k, _ in eleg], "lambda_rel": [l for _, l in eleg], "peso_redes": w,
                "val_e11": float(s11[0]), "val_e13": float(s13[0]), "val_e11_cada3h": float(k11[0]), "val_e13_cada3h": float(k13[0])},
-              open(os.path.join(a.out, "E13_config.json"), "w"), indent=1)
+              open(os.path.join(a.out, "E13_config.json" if a.nombre == "E13_hora0" else f"{a.nombre}_config.json"), "w"), indent=1)
 
 
 if __name__ == "__main__":
