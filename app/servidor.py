@@ -677,6 +677,10 @@ class Manejador(BaseHTTPRequestHandler):
 
 
 class Servidor(ThreadingHTTPServer):
+    # En Windows, "reusar la dirección" deja que un segundo Qasa abra el mismo puerto sin error y que siga contestando
+    # el primero, con su código viejo. Aquí el segundo falla y avisa.
+    allow_reuse_address = sys.platform != "win32"
+
     def handle_error(self, request, client_address):
         """Una pestaña que se cierra a medias no es un error de Qasa: no se llena la consola con su traza."""
         if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)): return
@@ -688,7 +692,11 @@ def main():
     ap.add_argument("--host", default="127.0.0.1"); ap.add_argument("--puerto", type=int, default=8000)
     ap.add_argument("--sin-navegador", action="store_true")
     a = ap.parse_args()
-    srv = Servidor((a.host, a.puerto), Manejador)
+    try:
+        srv = Servidor((a.host, a.puerto), Manejador)
+    except OSError:
+        sys.exit(f"El puerto {a.puerto} ya está ocupado: probablemente Qasa ya está abierto en otra terminal.\n"
+                 f"Ciérralo ahí con Ctrl+C y vuelve a correr esto, o usa otro puerto: python app/servidor.py --puerto {a.puerto + 1}")
     url = f"http://localhost:{a.puerto}"
     print(f"Qasa está en {url}  (Ctrl+C para cerrar)", flush=True)
     print(f"Modelo: {MODELO_NOMBRE}  ({CONFIG.name})", flush=True)
