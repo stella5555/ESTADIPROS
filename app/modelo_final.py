@@ -37,6 +37,7 @@ import torch
 
 VARS = ["RH", "T", "U", "V"]
 EXTRA = ["e", "dep", "vel", "ic_RH", "ic_T", "ic_U", "ic_V"]   # entradas derivadas del GFS (E24), igual que en train/e12_mezcla.py
+_REDES = {}   # redes ya cargadas, por archivo de pesos: varias recetas pueden compartirlas
 
 
 def derivadas(X):
@@ -251,14 +252,23 @@ class ModeloFinal:
             raise SystemExit(f"No encuentro {static_path}. Baja la data de Kaggle a la carpeta data/ (ver README).")
         self.static = dict(np.load(static_path))
         self.grid = canales_estaticos(self.static)[1]
+        self.sub = None
+        if cfg.get("promedio"):   # E32: promedio simple de varias recetas completas; las redes que comparten se cargan y corren una vez
+            self.sub = [ModeloFinal(config.parent / f, data_dir, static_path, avisar) for f in cfg["promedio"]]
+            self.redes, self.ridges, self.hora0 = {}, None, None
+            return
         dir_pesos = (config.parent / cfg.get("dir_pesos", ".")).resolve()
         s = stats("full", data_dir=data_dir, static_path=static_path)   # las redes finales se entrenan con todo el train
         self.redes = {}
         for n, g in cfg.get("redes", {}).items():
-            self.redes[n] = [ModeloE2(dir_pesos / m["pesos"], arch=m.get("arch", "res"), offs=m["offs"], width=m.get("width", 64),
-                                      split="full", target=g["target"], static_path=static_path, stats_dict=s,
-                                      hemb=m.get("hemb", False), ph=m.get("ph", 0), topo=m.get("topo", False))
-                             for m in g["miembros"]]
+            self.redes[n] = []
+            for m in g["miembros"]:
+                k = (str(dir_pesos / m["pesos"]), g["target"])
+                if k not in _REDES:
+                    _REDES[k] = ModeloE2(dir_pesos / m["pesos"], arch=m.get("arch", "res"), offs=m["offs"], width=m.get("width", 64),
+                                         split="full", target=g["target"], static_path=static_path, stats_dict=s,
+                                         hemb=m.get("hemb", False), ph=m.get("ph", 0), topo=m.get("topo", False))
+                self.redes[n].append(_REDES[k])
         self.ridges = None
         if cfg.get("ridges", {}).get("piezas"):
             self.ridges = Ridges(cfg["ridges"], config.parent / f"ridges_{config.stem}.npz", data_dir, static_path, avisar)
@@ -273,17 +283,32 @@ class ModeloFinal:
 
     def margen(self, offs_extra=0):
         """Horas de GFS que conviene pedir antes y después del periodo, para que las ventanas queden completas."""
+        if self.sub: return max(m.margen(offs_extra) for m in self.sub)
         o = [abs(v) for g in self.redes.values() for m in g for v in m.offs] + ([abs(v) for v in self.ridges.offs] if self.ridges else [])
+        if self.ridges is not None and self.ridges.hay_extra: o.append(23)   # los ridges de E25 leen el GFS de las 00 UTC del mismo día
         return max(o) + offs_extra
 
     def gfs_a_3km(self, X):
         """El GFS solo, interpolado a la malla de 3 km (para comparar lado a lado con el modelo)."""
         return interp_gfs(np.asarray(X, np.float32), self.grid)
 
-    def predecir(self, X, times, con_piezas=False):
-        """X: (H, 17, 13, 4) GFS físico, fila 0 = norte. Devuelve (H, 70, 35, 4) físico, fila 0 = sur, y las horas."""
+    def predecir(self, X, times, con_piezas=False, margen=0, _memo=None):
+        """X: (H, 17, 13, 4) GFS físico, fila 0 = norte. Devuelve (H, 70, 35, 4) físico, fila 0 = sur, y las horas.
+        Las horas deben ser seguidas. Para que una hora salga igual que en Kaggle hacen falta self.margen() horas de GFS antes y
+        después (ventanas completas y, en los ridges de E25, el GFS de las 00 UTC de su mismo día).
+        margen: si quien llama va a descartar esas horas de los bordes, se le dice cuántas son y las redes no corren en ellas
+        (ahí la salida no sirve). El resultado en las horas centrales no cambia y el cálculo tarda mucho menos."""
         times = np.asarray(times).astype(str); X = np.asarray(X, np.float32)
-        P = {n: np.mean([m.predecir(X, times)[0] for m in ms], 0).astype(np.float64) for n, ms in self.redes.items()}
+        memo = {} if _memo is None else _memo   # predicción de cada red en esta llamada (las recetas de un promedio comparten redes)
+        if self.sub:
+            Y = np.mean([m.predecir(X, times, margen=margen, _memo=memo)[0].astype(np.float64) for m in self.sub], 0)
+            Y[..., 0] = np.clip(Y[..., 0], 0, 100); Y = Y.astype(np.float32)
+            return (Y, times, {}) if con_piezas else (Y, times)
+        idx = np.arange(margen, len(times) - margen) if margen > 0 else None
+        def red(m):
+            if id(m) not in memo: memo[id(m)] = m.predecir(X, times, idx=idx)[0]
+            return memo[id(m)]
+        P = {n: np.mean([red(m) for m in ms], 0).astype(np.float64) for n, ms in self.redes.items()}
         if self.ridges is not None: P.update(self.ridges.predecir(X, times))
         Y = np.stack([sum(w[v] * P[n][..., v] for n, w in self.pesos.items()) for v in range(4)], -1)
         if self.hora0 is not None:   # E13: a las 00 UTC manda el modelo dedicado, con un poco de las redes

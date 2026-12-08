@@ -204,7 +204,7 @@ def main():
                              np.mean([ld(f"{a.v7}/{k}resfull_s{s}_test.npy") for k in CFG for s in range(3)], 0))
     if a.final:   # red_A = maestras (variantes de v10) · red_P = alumnas (pseudo-etiquetas de las maestras) · red_Q = alumnas de la mezcla
         import glob
-        for e in "APQ":
+        for e in "APQRW":   # R y W: alumnas y maestras de la corrida r3 (weight decay 0.2)
             f = [sorted(x for d in a.final.split(",") for x in glob.glob(f"{d}/E?{e}{pat}.npy")) for pat in ("val_s?_val", "gap_s?_val", "full_s?_test")]
             if all(f):
                 piezas[f"red_{e}"] = tuple(np.mean([ld(x) for x in g], 0) for g in f)

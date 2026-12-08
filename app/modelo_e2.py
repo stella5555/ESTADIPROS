@@ -193,8 +193,10 @@ class ModeloE2:
         self.net.load_state_dict(torch.load(pesos, map_location="cpu", weights_only=True), strict=True)
         self.net.eval()
 
-    def predecir(self, X, times, bs=32):
-        """X: (H, 17, 13, 4) GFS físico, fila 0 = norte. Devuelve (H, 70, 35, 4) físico, fila 0 = sur."""
+    def predecir(self, X, times, bs=32, idx=None):
+        """X: (H, 17, 13, 4) GFS físico, fila 0 = norte. Devuelve (H, 70, 35, 4) físico, fila 0 = sur.
+        idx: si se da, la red solo corre en esas horas (las demás quedan con la base, sin corregir). Sirve para no gastar
+        tiempo en las horas de margen que el producto pide solo para completar las ventanas y luego descarta."""
         times = np.asarray(times).astype(str)
         E2.OFFS = self.offs                     # windows() lee la variable global OFFS del script
         W = E2.windows(times)                   # (H, n_offs) índices, mismo relleno que en el entrenamiento
@@ -207,10 +209,11 @@ class ModeloE2:
             base = self.s["clim"][h]; asd = torch.tensor(self.s["asd"])
         base = torch.tensor(base)
         out = []
+        ii = np.arange(len(W)) if idx is None else np.asarray(idx)
         with torch.no_grad():
-            for i in range(0, len(W), bs):
-                x = torch.tensor(Xn[W[i:i + bs]]); hh = torch.tensor(h[i:i + bs], dtype=torch.long)
-                out.append((base[i:i + bs] + self.net(x, hh.float()) * asd).numpy())
-        Y = np.concatenate(out)
+            for i in range(0, len(ii), bs):
+                j = ii[i:i + bs]; x = torch.tensor(Xn[W[j]]); hh = torch.tensor(h[j], dtype=torch.long)
+                out.append((base[j] + self.net(x, hh.float()) * asd).numpy())
+        Y = base.numpy().copy(); Y[ii] = np.concatenate(out)
         Y[..., 0] = np.clip(Y[..., 0], 0, 100)
         return Y, times

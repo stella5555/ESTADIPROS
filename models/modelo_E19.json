@@ -1,0 +1,291 @@
+{
+ "nombre": "E19 · 3 ridges + 12 redes maestras + 8 redes alumnas (entrenamiento final) + modelo dedicado a las 00 UTC",
+ "dir_pesos": ".",
+ "redes": {
+  "red_A": {
+   "target": "res",
+   "miembros": [
+    {
+     "pesos": "E9Afull_s0.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Afull_s1.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Afull_s2.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Afull_s0.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Afull_s1.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Afull_s2.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Afull_s0.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Afull_s1.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Afull_s2.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Afull_s0.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Afull_s1.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Afull_s2.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    }
+   ]
+  },
+  "red_P": {
+   "target": "res",
+   "miembros": [
+    {
+     "pesos": "E9Pfull_s0.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Pfull_s1.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Pfull_s0.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Pfull_s1.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Pfull_s0.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Pfull_s1.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Pfull_s0.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Pfull_s1.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    }
+   ]
+  }
+ },
+ "ridges": {
+  "offs": [
+   -6,
+   -4,
+   -3,
+   -2,
+   -1,
+   0,
+   1,
+   2,
+   3,
+   4,
+   6
+  ],
+  "filas": [
+   2,
+   15
+  ],
+  "columnas": [
+   1,
+   11
+  ],
+  "hora_x": 30.0,
+  "ancho": 2.0,
+  "piezas": {
+   "rid_anom_rbf": {
+    "objetivo": "anom",
+    "kernel": "rbf",
+    "lambdas": [
+     0.0001,
+     1e-05,
+     0.00021544346900318823,
+     0.00046415888336127773
+    ],
+    "tau": 60.0
+   },
+   "rid_anom_lin": {
+    "objetivo": "anom",
+    "kernel": "lin",
+    "lambdas": [
+     0.002154434690031882,
+     0.00021544346900318823,
+     0.002154434690031882,
+     0.002154434690031882
+    ],
+    "tau": 60.0
+   },
+   "rid_res_rbf": {
+    "objetivo": "res",
+    "kernel": "rbf",
+    "lambdas": [
+     0.00021544346900318823,
+     0.0001,
+     0.00021544346900318823,
+     0.00046415888336127773
+    ],
+    "tau": 60.0
+   }
+  }
+ },
+ "pesos": {
+  "rid_anom_rbf": [
+   0.4326349187240599,
+   0.0,
+   0.3592272903124335,
+   0.16264096215622734
+  ],
+  "rid_anom_lin": [
+   0.0,
+   0.2659252797191472,
+   0.0,
+   0.0
+  ],
+  "rid_res_rbf": [
+   0.0,
+   0.10085210711000192,
+   0.0,
+   0.0
+  ],
+  "red_A": [
+   0.04549513024203791,
+   0.21645364939794295,
+   0.39887372793321274,
+   0.24540245169592578
+  ],
+  "red_P": [
+   0.5218699510339021,
+   0.41676896377290795,
+   0.24189898175435373,
+   0.5919565861478469
+  ]
+ },
+ "hora0": {
+  "hora_utc": 0,
+  "ancho_rbf": 2.0,
+  "kernel": [
+   "rbf",
+   "lin",
+   "lin",
+   "rbf"
+  ],
+  "lambda_rel": [
+   1e-05,
+   0.0031622776601683794,
+   0.0031622776601683794,
+   0.00031622776601683794
+  ],
+  "peso_redes": [
+   0.15,
+   0.2,
+   0.25,
+   0.25
+  ],
+  "red": "red_P"
+ }
+}
