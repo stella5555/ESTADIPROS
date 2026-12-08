@@ -45,14 +45,16 @@ const Q = new URLSearchParams(location.search);
 const guardado = (() => { try { return JSON.parse(localStorage.getItem('qasa') || '{}'); } catch (e) { return {}; } })();
 /* La vista Municipio pide un código (lo comprueba el servidor). Sin él, la app es solo "Mi chacra": nadie se despacha su propia ayuda. */
 const leerLocal = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
-const MUNI = { clave: Q.get('clave') || leerLocal('qasa_muni'), ok: false };
+const leerSesion = k => { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } };
+try { localStorage.removeItem('qasa_muni'); } catch (e) { /* versiones anteriores lo guardaban para siempre en el equipo */ }
+const MUNI = { clave: Q.get('clave') || leerSesion('qasa_muni'), ok: false };
 const cabeceras = () => (MUNI.ok ? { 'X-Qasa-Clave': MUNI.clave } : {});
 const CAMPO_VACIO = () => ({ reportes: [], acciones: [], ayudas: [], ahora: '' });
 const S = {
   malla: null, datos: null, noche: 0, campo: CAMPO_VACIO(), firmaCampo: null, vistos: null,
   modo: Q.get('modo') === 'caso' ? 'caso' : 'vivo', vista: 'chacra',
   clima: {}, dia: 0, ficha: null, ejemplos: false, regla: null,
-  pestana: PESTANAS.some(p => p[0] === Q.get('pestana')) ? Q.get('pestana') : ({ reporte: 'plan' }[Q.get('abrir')] || 'alerta'),
+  pestana: PESTANAS.some(p => p[0] === Q.get('pestana')) ? Q.get('pestana') : ({ reporte: 'plan' }[Q.get('abrir')] || 'alerta'), muniTab: 'despacho', animarPantalla: false, horasEstado: {},
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion', faseNoSe: !!guardado.faseNoSe,
   hora: 0, fuente: Q.get('fuente') === 'gfs' ? 'gfs' : 'qasa', idioma: Q.get('idioma') === 'qu' ? 'qu' : 'es',
   canal: ['sms', 'whatsapp', 'voz'].includes(Q.get('canal')) ? Q.get('canal') : 'sms', jugando: false,
@@ -525,7 +527,7 @@ function usarMiUbicacion() {
 
 /* ------------------------------------------------------------------ cabecera, barra del lugar y pestañas */
 function pintarCabecera() {
-  const app = $('#app'), visible = pestanaVisible(); app.dataset.vista = S.vista; app.dataset.pestana = visible; app.dataset.modo = S.modo;
+  const app = $('#app'), visible = pestanaVisible(); app.dataset.vista = S.vista; app.dataset.pestana = visible; app.dataset.modo = S.modo; app.dataset.muniTab = S.muniTab || 'despacho';
   document.documentElement.dataset.tema = S.vista === 'muni' ? 'claro' : 'oscuro';
   $$('#vista button').forEach(b => { const on = b.dataset.v === S.vista; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   $('#vista').classList.toggle('oculto', !MUNI.ok); const bm = $('#btnMuni'); if (bm) bm.classList.toggle('oculto', MUNI.ok);
@@ -1107,16 +1109,23 @@ function filasMuni(n) {
   return { ss, evs, grupo, prioridad, puesto, agrupada: !orden, lista: orden ? prioridad.slice().sort(orden) : prioridad, de: g => prioridad.filter(k => grupo[k] === g) };
 }
 
-/* "Qué hacer ahora": una acción por nivel, con los sectores a los que se aplica. Lo usan el panel, el WhatsApp y el informe PDF. */
+/* "Qué hacer ahora": chips breves y cifras por nivel, sin párrafos largos. Lo usan el panel, el WhatsApp y el informe PDF. */
+const accionSectorMuni = e => (e.ambos ? 'Enviar ayuda completa' : e.esCrias ? 'Enviar heno y kit veterinario' : 'Enviar plástico y semilla');
+function lineaTiempo(pasos) {
+  return `<ol class="linea-tiempo">${pasos.map(p => `<li class="lt-paso ${p.estado || ''}">
+    <span class="lt-ico">${ico(p.ico, 'chico')}</span>
+    <div><b>${esc(p.titulo)}</b><small>${esc(p.hora || 'Pendiente')}</small></div>
+  </li>`).join('')}</ol>`;
+}
 function accionesMuni(n, m) {
-  const nombres = (l, max = 8) => l.slice(0, max).map(i => m.ss[i].nombre).join(', ') + (l.length > max ? ` y ${l.length - max} más` : '');
+  const nombres = (l, max = 5) => l.slice(0, max).map(i => m.ss[i].nombre).join(', ') + (l.length > max ? ` +${l.length - max}` : '');
   const limite = l => l.map(i => m.evs[i]).sort((a, b) => a.lim_iso.localeCompare(b.lim_iso))[0].lim;
-  const carga = l => { const cr = l.some(i => m.evs[i].esCrias || m.evs[i].ambos), cu = l.some(i => !m.evs[i].esCrias || m.evs[i].ambos); return cr && cu ? 'frazadas, heno y kit veterinario para las crías, y plástico para los cultivos' : cr ? 'frazadas, heno y kit veterinario' : 'plástico y frazadas'; };
+  const carga = l => { const cr = l.some(i => m.evs[i].esCrias || m.evs[i].ambos), cu = l.some(i => !m.evs[i].esCrias || m.evs[i].ambos); return cr && cu ? 'heno, kit vet., plástico y semilla' : cr ? 'heno y kit veterinario' : 'plástico y semilla'; };
   const p1 = m.de(1), p2 = m.de(2), p3 = m.de(3), out = [];
-  if (p1.length) out.push({ grupo: 1, n: p1.length, titulo: `Enviar ayuda hoy, antes de las ${limite(p1)}`, texto: `Despacha ${carga(p1)}. Llama a la autoridad de cada sector para confirmar que llegó.`, sectores: nombres(p1), expuestos: expuestosTxt(m.ss, p1) });
-  if (p2.length) out.push({ grupo: 2, n: p2.length, titulo: 'Avisar y dejar lista la ayuda', texto: 'Manda el SMS de alerta (está en el detalle de cada sector) y deja la carga lista por si llegan avisos de daño.', sectores: nombres(p2), expuestos: expuestosTxt(m.ss, p2) });
-  if (p3.length) out.push({ grupo: 3, n: p3.length, titulo: 'Vigilar', texto: 'Puede helar sobre la hoja. Vuelve a mirar a las 6 p. m. y avisa por radio o SMS si sube el riesgo.', sectores: nombres(p3), expuestos: expuestosTxt(m.ss, p3) });
-  if (!out.length) out.push({ grupo: 0, n: m.de(0).length, titulo: 'Esta noche no hace falta despachar ayuda', texto: 'Ningún sector tiene riesgo de helada. Vuelve a revisar mañana a las 6 p. m.', sectores: '' });
+  if (p1.length) out.push({ grupo: 1, n: p1.length, titulo: `Enviar hoy · antes de las ${limite(p1)}`, texto: carga(p1), sectores: nombres(p1), expuestos: expuestosTxt(m.ss, p1) });
+  if (p2.length) out.push({ grupo: 2, n: p2.length, titulo: 'Alistar carga y avisar', texto: carga(p2), sectores: nombres(p2), expuestos: expuestosTxt(m.ss, p2) });
+  if (p3.length) out.push({ grupo: 3, n: p3.length, titulo: 'Vigilar desde 6 p. m.', texto: 'Alerta por SMS o radio', sectores: nombres(p3), expuestos: expuestosTxt(m.ss, p3) });
+  if (!out.length) out.push({ grupo: 0, n: m.de(0).length, titulo: 'Sin despacho esta noche', texto: 'Revisar mañana 6 p. m.', sectores: '' });
   return out;
 }
 function textoBrigadas(n, m) {
@@ -1140,10 +1149,12 @@ function celdaRancha(i) {
   return `<span class="r-pre">Rancha de la papa: </span><span class="chip ${r.c}">${ico(ICO_RANCHA[r.c])}${NIVEL_RANCHA[r.c]}</span><small>${r.c === 'rojo' ? 'fumigar ' + esc(r.limite) : r.c === 'ambar' ? `${r.final} de ${r.umbral} unidades` : 'sin humedad alta'}</small>`;
 }
 function resumenRancha(m) {
-  const d = ranchaDatos(); if (!d) return S.ranchaError[S.modo] ? '' : `<p class="hacer-pie">${ico('gota')}<span><b>Rancha de la papa:</b> calculando los últimos 7 días y los próximos 3…</span></p>`;
+  const d = ranchaDatos(); if (!d) return S.ranchaError[S.modo] ? '' : `<p class="rancha-chips">${ico('gota')}<span><b>Rancha:</b> calculando…</span></p>`;
   const de = c => m.prioridad.filter(i => ranchaMuni(i).c === c), rojos = de('rojo'), ambar = de('ambar');
-  const nombres = l => l.slice(0, 6).map(i => m.ss[i].nombre).join(', ') + (l.length > 6 ? ` y ${l.length - 6} más` : '');
-  return `<p class="hacer-pie">${ico('gota')}<span><b>Rancha de la papa${d.hasta ? `, hasta el ${esc(d.hasta)}` : ''}:</b> ${rojos.length ? `riesgo alto en ${sectoresTxt(rojos.length)} (${esc(nombres(rojos))}). Avisa a la agencia agraria y a los productores de papa. ` : ''}${ambar.length ? `${rojos.length ? 'Riesgo medio' : 'riesgo medio'} en ${sectoresTxt(ambar.length)} (${esc(nombres(ambar))}): que revisen sus hojas. ` : ''}${!rojos.length && !ambar.length ? 'sin riesgo en estos sectores. ' : ''}Es el peor caso: variedad susceptible y 7 días o más sin fumigar.</span></p>`;
+  return `<div class="rancha-chips">${ico('gota')}<b>Rancha${d.hasta ? ` (${esc(d.hasta)})` : ''}</b>
+    <span class="chip ${rojos.length ? 'rojo' : 'verde'}">${rojos.length} alto</span>
+    <span class="chip ${ambar.length ? 'ambar' : 'verde'}">${ambar.length} medio</span>
+  </div>`;
 }
 
 /* ------------------------------------------------------------------ daños reportados y ayuda estimada (Municipio) */
@@ -1182,27 +1193,115 @@ const idRep = r => (esEjemplo(r) ? `ejemplo|${r.ej}` : `${r.registrado}|${r.sect
 const estadoDe = r => (esEjemplo(r) ? (S.estadosEj || {})[idRep(r)] : (S.campo.estados || {})[idRep(r)]) || 'nuevo';
 function avisosClasificados(m) {
   return S.campo.reportes.filter(r => r.hubo_helada === 'sí').concat(S.ejemplos ? reportesEjemplo(m) : [])
-    .map(r => ({ r, g: gravedad(r), tipo: tipoAviso(r), estado: estadoDe(r) }))
-    .sort((a, b) => RANGO_G[a.g] - RANGO_G[b.g] || (+b.r.familias || 0) - (+a.r.familias || 0) || String(b.r.registrado).localeCompare(String(a.r.registrado)));
+    .map(r => { const g = gravedad(r); return { r, g, tipo: g === 'sin' ? '' : tipoAviso(r), estado: estadoDe(r) }; })
+    .sort((a, b) => (a.estado === 'entregado') - (b.estado === 'entregado') || RANGO_G[a.g] - RANGO_G[b.g] || (+b.r.familias || 0) - (+a.r.familias || 0) || String(b.r.registrado).localeCompare(String(a.r.registrado)));
 }
+const TIPO_ICO = { cultivos: ['brote'], animales: ['cria'], 'cultivos y animales': ['brote', 'cria'] };
 function bloqueAvisos(m) {
-  const l = avisosClasificados(m), cuenta = k => l.filter(x => x.estado === k).length;
-  const contador = [['nuevo', 'nuevos'], ['verificado', 'verificados'], ['en_camino', 'en camino'], ['entregado', 'entregados']].map(([k, t]) => [cuenta(k), k === 'nuevo' && cuenta(k) === 1 ? 'nuevo' : k === 'entregado' && cuenta(k) === 1 ? 'entregado' : k === 'verificado' && cuenta(k) === 1 ? 'verificado' : t]).filter(([c]) => c).map(([c, t]) => `${c} ${t}`).join(' · ');
+  const l = avisosClasificados(m), cuenta = k => l.filter(x => x.estado === k).length, f = S.filtroEstado || '';
+  const plural = { nuevo: ['nuevo', 'nuevos'], verificado: ['verificado', 'verificados'], en_camino: ['en camino', 'en camino'], entregado: ['entregado', 'entregados'] };
+  const contador = ESTADOS_AVISO().filter(k => cuenta(k)).map(k => `${cuenta(k)} ${plural[k][cuenta(k) === 1 ? 0 : 1]}`).join(' · ');
+  const pipe = `<div class="pipe" role="group" aria-label="Filtrar avisos por estado">${[['', 'Todos', l.length], ...ESTADOS_AVISO().map(k => [k, ESTADO_TXT[k], cuenta(k)])]
+    .map(([k, tx, c]) => `<button type="button" data-festado="${k}" class="e-${k || 'todos'} ${f === k ? 'on' : ''}" aria-pressed="${f === k}"><b>${c}</b><span>${tx}</span></button>`).join('')}</div>`;
+  const ver = f ? l.filter(x => x.estado === f) : l;
   const fila = x => {
-    const r = x.r, sig = SIGUIENTE[x.estado], det = detalleDano(r);
-    return `<li class="av-g ${x.g}">
-      <div class="av-cab"><span class="chip g-${x.g}">${GRAVEDAD[x.g]}</span><span class="chip tipo">${esc(x.tipo)}</span><span class="chip est-${x.estado}">${ESTADO_TXT[x.estado]}</span>${esEjemplo(r) ? '<span class="chip ejemplo">ejemplo</span>' : ''}</div>
-      <p><b>${esc(r.anexo || r.sector)}</b>${det ? ': ' + esc(det) : x.g === 'sin' ? ': heló, sin daño' : ''}</p>
-      ${r.telefono ? `<a class="boton chico" href="tel:${esc(r.telefono)}">${ico('telefono')}<span>${esc(r.telefono)}</span></a>` : ''}
-      ${sig ? `<button type="button" class="boton chico primario" data-estado="${esc(idRep(r))}|${sig[0]}">${ico('der')}<span>${sig[1]}</span></button>` : `<span class="hecho-txt">${ico('check')} Entregado</span>`}
+    const r = x.r, sig = SIGUIENTE[x.estado], det = detalleDano(r), id = idRep(r), fam = +r.familias || 0, h = S.horasEstado[`${id}|${x.estado}`];
+    return `<li class="av-g ${x.g} est-${x.estado}">
+      <div class="av-txt">
+        <p><b>${esc(r.anexo || r.sector)}</b><span class="g-txt g-${x.g}">${GRAVEDAD[x.g]}</span>${x.tipo ? `<span class="tipo-av">${(TIPO_ICO[x.tipo] || []).map(i => ico(i, 'chico')).join('')}${esc(x.tipo)}</span>` : ''}${esEjemplo(r) ? '<em class="ej">ejemplo</em>' : ''}</p>
+        <small>${esc(det || (x.g === 'sin' ? (fam ? familiasTxt(fam) + ' · ' : '') + 'heló, sin daño' : ''))}</small>
+      </div>
+      <div class="av-acc">
+        <span class="chip est-${x.estado}">${ESTADO_TXT[x.estado]}${h ? ' · ' + esc(h) : ''}</span>
+        ${r.telefono ? `<a class="boton chico" href="tel:${esc(r.telefono)}" aria-label="Llamar al ${esc(r.telefono)}">${ico('telefono')}</a>` : ''}
+        ${sig ? `<button type="button" class="boton chico primario" data-estado="${esc(id)}|${sig[0]}">${ico('der')}<span>${sig[1]}</span></button>` : ''}
+      </div>
     </li>`;
   };
   return `<div class="avisos-c">
-    <div class="bloque-cab"><h2>Avisos del campo</h2><span>${contador || 'ninguno todavía'}</span></div>
-    ${l.length ? `<ul class="av-lista">${l.map(fila).join('')}</ul>` : '<p class="vacio-campo">Todavía no llega ningún aviso "¿hubo helada?" de esta noche.</p>'}
-    <div class="fila-botones angosta"><button type="button" class="boton chico" data-a="ejemplos" aria-pressed="${!!S.ejemplos}">${ico(S.ejemplos ? 'cerrar' : 'ojo')}<span>${S.ejemplos ? 'Quitar los ejemplos' : 'Ver con reportes de ejemplo'}</span></button></div>
+    <div class="bloque-cab"><h2>Avisos del campo</h2><span>${contador || 'sin avisos'}</span>
+      <button type="button" class="boton chico" data-a="ejemplos" aria-pressed="${!!S.ejemplos}">${ico(S.ejemplos ? 'cerrar' : 'ojo')}<span>${S.ejemplos ? 'Quitar los ejemplos' : 'Ver con reportes de ejemplo'}</span></button></div>
+    ${l.length ? pipe : ''}
+    ${ver.length ? `<ul class="av-lista">${ver.map(fila).join('')}</ul>` : `<p class="vacio-campo">${l.length ? 'Ningún aviso en este estado.' : 'Sin avisos de esta noche todavía. Llegan cuando los agricultores responden «¿Hubo helada?».'}</p>`}
+    <p class="nota">Grave: animales perdidos o la mitad o más de un cultivo. Leve: poco daño. Toca el botón azul para pasar cada aviso al estado siguiente.</p>
   </div>`;
 }
+const ESTADOS_AVISO = () => S.malla.estados_aviso || ['nuevo', 'verificado', 'en_camino', 'entregado'];
+
+/* ------------------------------------------------------------------ municipio: plan de la noche y zonas por motivo */
+/* Cada sector en peligro cae en UNA zona según el motivo que da el modelo: en la puna mata el frío con viento a las crías,
+   en el valle la helada quema los cultivos. Cada zona tiene su foto, su mensaje para los agricultores y su carga. */
+const ZONAS = {
+  ambos: { titulo: 'Crías y cultivos a la vez', sub: 'las dos amenazas en el mismo sector', img: 'assets/zona_ambos.webp', ico: 'alerta', magnitud: 'mínima',
+           avisar: 'Avisar a todos', despachar: 'Despachar ayuda completa', carga: 'frazadas, heno, kit veterinario y plástico',
+           sms: h => `Qasa, municipio: helada fuerte esta noche. Lleva tus crías al cobertizo y tapa o riega tu chacra antes de las ${h}` },
+  puna: { titulo: 'Puna · frío extremo para las crías', sub: 'alpacas y ovejas: el frío con viento', img: 'assets/zona_puna.webp', ico: 'cria', magnitud: 'sensación',
+          avisar: 'Avisar: crías al cobertizo', despachar: 'Despachar heno y kit veterinario', carga: 'heno y kit veterinario',
+          sms: h => `Qasa, municipio: frío extremo esta noche. Lleva tus crías al cobertizo con cama seca antes de las ${h}` },
+  valle: { titulo: 'Valle · helada en los cultivos', sub: 'papa y maíz: la hoja se congela', img: 'assets/zona_valle.webp', ico: 'brote', magnitud: 'aire',
+           avisar: 'Avisar: regar o tapar', despachar: 'Despachar plástico y semilla', carga: 'plástico y semilla',
+           sms: h => `Qasa, municipio: helada esta noche. Riega por la tarde o tapa tu chacra con paja antes de las ${h}` },
+};
+const zonaDe = e => (e.ambos ? 'ambos' : e.esCrias ? 'puna' : 'valle');
+const criticosDe = (m, z = '') => [...m.de(1), ...m.de(2)].filter(k => !z || zonaDe(m.evs[k]) === z);
+const limiteDe = (m, l) => l.map(k => m.evs[k]).sort((a, b) => String(a.lim_iso).localeCompare(String(b.lim_iso)))[0].lim;
+const conAyuda = (m, k) => (S.campo.ayudas || []).some(x => x.sector === m.ss[k].nombre);
+const avisado = (m, k) => (S.campo.alertas || []).some(a => (a.sectores || []).includes(m.ss[k].nombre));
+const coeHecho = clave => { try { return !!JSON.parse(localStorage.getItem('qasa_coe') || '{}')[clave]; } catch (e) { return false; } };
+function marcarCoe(clave) {
+  try { const c = JSON.parse(localStorage.getItem('qasa_coe') || '{}'); if (c[clave]) delete c[clave]; else c[clave] = new Date().toISOString(); localStorage.setItem('qasa_coe', JSON.stringify(c)); } catch (e) { /* sin almacenamiento */ }
+}
+function bloqueProtocolo(m) {
+  const n = nocheActual(), crit = criticosDe(m), al = S.campo.alertas || [], ult = al[al.length - 1];
+  const avs = avisosClasificados(m).filter(x => x.g !== 'sin'), verif = avs.filter(x => x.estado !== 'nuevo').length;
+  const coe = coeHecho(n.clave), atendidos = crit.filter(k => conAyuda(m, k)).length;
+  const pasos = [
+    { t: 'Convocar al COE distrital', h: coe ? 'Hecho' : 'Márcalo cuando se reúna', ok: coe,
+      b: `<button type="button" class="boton chico ${coe ? '' : 'primario'}" data-a="coe">${ico(coe ? 'cerrar' : 'check')}<span>${coe ? 'Desmarcar' : 'Marcar hecho'}</span></button>` },
+    { t: 'Alertar a los agricultores', ok: !!ult,
+      h: ult ? `Alerta enviada ${horaDeRegistro(ult.registrado)} · ${sectoresTxt((ult.sectores || []).length)}` : crit.length ? `${sectoresTxt(crit.length)} por avisar` : 'Nadie en peligro esta noche',
+      b: crit.length ? `<button type="button" class="boton chico ${ult ? '' : 'primario'}" data-a="alerta-muni">${ico('megafono')}<span>${ult ? 'Volver a enviar' : 'Enviar alerta a los agricultores'}</span></button>` : '' },
+    { t: 'Despachar ayuda humanitaria', ok: !crit.length || atendidos === crit.length, parcial: atendidos > 0,
+      h: crit.length ? `${atendidos} de ${sectoresTxt(crit.length)} con ayuda · por zona, abajo` : 'No hace falta esta noche', b: '' },
+    { t: 'Evaluar daños (EDAN)', ok: avs.length > 0 && verif === avs.length, parcial: verif > 0,
+      h: avs.length ? `${verif} de ${avs.length} ${avs.length === 1 ? 'aviso con daño verificado' : 'avisos con daño verificados'}` : 'Al amanecer, con los avisos del campo',
+      b: avs.length ? `<button type="button" class="boton chico" data-munitab="seguimiento">${ico('der')}<span>Ver avisos</span></button>` : '' },
+  ];
+  const hechos = pasos.filter(x => x.ok).length;
+  return `<section class="protocolo alerta-muni" aria-label="Plan de esta noche">
+    <header><h2>Plan de esta noche</h2><span class="prot-cuenta">${hechos} de ${pasos.length} pasos</span></header>
+    <ol>${pasos.map((x, i) => `<li class="${x.ok ? 'ok' : x.parcial ? 'parcial' : ''}"><i class="prot-n">${x.ok ? ico('check') : i + 1}</i><div><b>${x.t}</b><small>${esc(x.h)}</small></div>${x.b}</li>`).join('')}</ol>
+    <p class="demo-et">${ico('info')}<span>Demostración: no se envían SMS reales. Cada paso queda registrado con su hora.</span></p>
+    <details class="ley"><summary>Marco legal</summary><p>La Ley 29664 crea el Sistema Nacional de Gestión del Riesgo de Desastres (SINAGERD): los gobiernos locales ejecutan la preparación y la respuesta en su jurisdicción, con su Centro de Operaciones de Emergencia (COE). La evaluación de daños sigue el formato EDAN del INDECI y la ayuda se entrega como bienes de ayuda humanitaria. Qasa ayuda a priorizar con el pronóstico; no reemplaza esos protocolos.</p></details>
+  </section>`;
+}
+function bloqueZonas(m) {
+  const zonas = ['ambos', 'puna', 'valle'].map(z => ({ z, ks: criticosDe(m, z) })).filter(x => x.ks.length);
+  if (!zonas.length) return '<p class="vacio-campo">Ningún sector en Prioridad 1 o 2 esta noche.</p>';
+  return `<div class="zonas">${zonas.map(({ z, ks }) => {
+    const Z = ZONAS[z], pendA = ks.filter(k => !avisado(m, k)), pendD = ks.filter(k => !conAyuda(m, k));
+    const vmin = Math.min(...ks.map(k => m.evs[k].valor)), p1 = ks.filter(k => m.grupo[k] === 1).length;
+    return `<article class="zona z-${z}" style="--img:url('${Z.img}')">
+      <header><span class="zona-ico">${ico(Z.ico)}</span><div><h3>${Z.titulo}</h3>
+        <p>${sectoresTxt(ks.length)}${p1 ? ` · ${p1} ${p1 === 1 ? 'urgente' : 'urgentes'}` : ''} · ${Z.magnitud} de hasta ${num(vmin)} °C · antes de las ${esc(limiteDe(m, ks))}</p></div></header>
+      <ul class="zona-sect">${ks.map(k => { const s = m.ss[k], g = m.grupo[k], ok = conAyuda(m, k);
+        return `<li><button type="button" data-anexo="${k}" class="${ok ? 'hecho' : ''}" title="Ver el detalle de ${esc(s.nombre)}"><i class="pz g${g}" aria-label="Prioridad ${g}">${g}</i><span>${esc(s.nombre)}</span><small>${esc(m.evs[k].ini)}</small>${ok ? ico('check', 'chico') : ''}</button></li>`; }).join('')}</ul>
+      <div class="zona-acc">
+        <button type="button" class="boton ${pendA.length ? '' : 'listo'}" data-zavisar="${z}">${ico(pendA.length ? 'megafono' : 'check')}<span>${pendA.length ? Z.avisar : 'Agricultores avisados'}</span></button>
+        <button type="button" class="boton ${pendD.length ? 'primario' : 'listo'}" data-zdespachar="${z}" ${pendD.length ? '' : 'disabled'}>${ico(pendD.length ? 'enviar' : 'check')}<span>${pendD.length ? Z.despachar + (pendD.length < ks.length ? ` (faltan ${pendD.length})` : '') : 'Ayuda despachada'}</span></button>
+      </div>
+    </article>`; }).join('')}
+    <p class="nota zona-ley"><span><i class="pz g1">1</i> Prioridad 1: enviar hoy.</span> <span><i class="pz g2">2</i> Prioridad 2: alistar y avisar.</span> <span>Toca un sector para ver su detalle.</span></p>
+  </div>`;
+}
+function hojaDespacharZona(z) {
+  const m = filasMuni(nocheActual()), Z = ZONAS[z], pend = criticosDe(m, z).filter(k => !conAyuda(m, k));
+  abrirHoja(`${cabHoja(`¿${Z.despachar}?`)}
+    <p>Se registra como enviada la carga de <b>${esc(Z.carga)}</b> a ${pend.length === 1 ? 'este sector' : `estos <b>${sectoresTxt(pend.length)}</b>`}. Cada agricultor de esos sectores lo verá en su app:</p>
+    <ul class="lista-envio">${pend.map(k => `<li><i class="pz g${m.grupo[k]}">${m.grupo[k]}</i><span><b>${esc(m.ss[k].nombre)}</b>${m.ss[k].distrito ? ` · distrito ${esc(m.ss[k].distrito)}` : ''}</span></li>`).join('')}</ul>
+    <div class="fila-botones"><button type="button" class="boton primario" data-zdesp-ok="${z}">${ico('enviar')}<span>Sí, despachar (${pend.length})</span></button><button type="button" class="boton" data-cerrar>Cancelar</button></div>`);
+}
+
 /* Prioridades por distrito: cada distrito UNA vez, con su población y sus alpacas (INEI), y debajo sus sectores. */
 function bloqueDistritos(m) {
   const X = exposicion(), por = new Map();
@@ -1220,23 +1319,42 @@ function bloqueDistritos(m) {
   </div>`;
 }
 /* "Enviar alerta a los agricultores" de Prioridad 1 y 2. Demostración: queda el registro, no sale ningún SMS. */
-function bloqueAlerta(m) {
-  const l = [...m.de(1), ...m.de(2)], reg = (S.campo.alertas || []);
-  const ultimo = reg[reg.length - 1];
-  if (!l.length && !ultimo) return '';
+function bloqueAlerta(m, campo, conLinea = false) {
+  const l = [...m.de(1), ...m.de(2)], reg = (S.campo.alertas || []), ayudas = (S.campo.ayudas || []);
+  const ultimo = reg[reg.length - 1], delCampo = totalCampo(m, campo), avisos = avisosClasificados(m);
+  const enCamino = avisos.filter(x => x.estado === 'en_camino').length + ayudas.length;
+  const entregados = avisos.filter(x => x.estado === 'entregado').length;
+  const ultimoAviso = Object.values(campo).map(c => c.ultimo).filter(Boolean).sort().pop();
+  const pasos = [
+    { titulo: 'Alerta enviada', hora: ultimo ? horaDeRegistro(ultimo.registrado) : 'Pendiente', ico: 'megafono', estado: ultimo ? 'hecho' : (l.length ? 'actual' : '') },
+    { titulo: 'Avisos recibidos', hora: delCampo.avisos ? `${delCampo.avisos}${ultimoAviso ? ' · ' + horaDeRegistro(ultimoAviso) : ''}` : '0 avisos', ico: 'campana', estado: delCampo.avisos ? 'hecho' : (ultimo ? 'actual' : '') },
+    { titulo: 'Ayuda en camino', hora: ayudas.length ? `${ayudas.length} · ${horaDeRegistro(ayudas[ayudas.length - 1].registrado)}` : (enCamino ? `${enCamino} en ruta` : 'Pendiente'), ico: 'enviar', estado: enCamino ? 'hecho' : (delCampo.avisos ? 'actual' : '') },
+    { titulo: 'Entregado', hora: entregados ? `${entregados} ${entregados === 1 ? 'aviso' : 'avisos'}` : 'Pendiente', ico: 'check', estado: entregados ? 'hecho' : '' },
+  ];
+  if (conLinea) return `<div class="alerta-muni">${lineaTiempo(pasos)}<p class="demo-et">${ico('info')}<span>Demostración: no se envían SMS reales.</span></p></div>`;
   return `<div class="alerta-muni">
-    ${l.length ? `<button type="button" class="boton primario enorme" data-a="alerta-muni">${ico('megafono')}<span>Enviar alerta a los agricultores<small>Prioridad 1 y 2 · ${sectoresTxt(l.length)}</small></span></button>` : ''}
+    ${l.length ? `<button type="button" class="boton primario enorme" data-a="alerta-muni">${ico('megafono')}<span>Enviar alerta a los agricultores<small>Solo aviso por SMS · Prioridad 1 y 2 · ${sectoresTxt(l.length)}</small></span></button>` : ''}
     <p class="demo-et">${ico('info')}<span>Demostración: no se envían SMS reales.</span></p>
-    ${reg.length ? `<ul class="alertas-reg">${reg.slice(-3).reverse().map(a => `<li>${ico('check')}<span>Alerta enviada ${esc(horaDeRegistro(a.registrado))} · ${sectoresTxt(a.sectores.length)}</span></li>`).join('')}</ul>` : ''}
+    ${ultimo ? `<ul class="alertas-reg"><li>${ico('check')}<span>Alerta enviada ${esc(horaDeRegistro(ultimo.registrado))} · ${sectoresTxt((ultimo.sectores || []).length)} · ${reg.length} ${reg.length === 1 ? 'envío' : 'envíos'}</span></li></ul>` : ''}
   </div>`;
 }
-function hojaAlertaMuni() {
-  const n = nocheActual(), m = filasMuni(n), l = [...m.de(1), ...m.de(2)];
-  abrirHoja(`${cabHoja('¿Enviar la alerta?')}
-    <p>Se avisa a los agricultores de estos <b>${sectoresTxt(l.length)}</b> (Prioridad 1 y 2):</p>
+function hojaAlertaMuni(z = '') {
+  const n = nocheActual(), m = filasMuni(n), l = criticosDe(m, z); S.alertaZona = z;
+  const sms = z ? ZONAS[z].sms(limiteDe(m, l)) + '.' : null;
+  abrirHoja(`${cabHoja(z ? `¿${ZONAS[z].avisar}?` : '¿Enviar la alerta?')}
+    <p>Se avisa por SMS a los agricultores de ${l.length === 1 ? 'este sector' : `estos <b>${sectoresTxt(l.length)}</b>`}${z ? '' : ' (Prioridad 1 y 2)'}. Esto no despacha camiones ni marca ayuda enviada:</p>
+    ${sms ? `<div class="burbuja sms-prev"><p>${esc(sms)}</p></div>` : ''}
     <ul class="lista-envio">${l.map(k => `<li><span class="chip ${m.evs[k].c} g${m.grupo[k]}">${GRUPOS[m.grupo[k]][0]}</span>${esc(m.ss[k].nombre)}</li>`).join('')}</ul>
     <p class="demo-et">${ico('info')}<span>Demostración: no se envían SMS reales. Queda el registro con la hora.</span></p>
     <div class="fila-botones"><button type="button" class="boton primario" data-a="alerta-confirmar">${ico('enviar')}<span>Sí, enviar</span></button><button type="button" class="boton" data-cerrar>Cancelar</button></div>`);
+}
+function hojaDespacharGrupo(grupo) {
+  const n = nocheActual(), m = filasMuni(n), { ss, evs } = m, ayudas = S.campo.ayudas || [];
+  const lista = m.de(+grupo), pend = lista.filter(i => !ayudas.some(x => x.sector === ss[i].nombre));
+  abrirHoja(`${cabHoja(`¿Despachar ayuda a toda la Prioridad ${grupo}?`)}
+    <p>Se marcará la ayuda física enviada en ${pend.length === lista.length ? (pend.length === 1 ? 'el único sector' : `todos los <b>${sectoresTxt(pend.length)}</b>`) : (pend.length === 1 ? '<b>1 sector pendiente</b>' : `los <b>${pend.length} sectores pendientes</b>`)} de Prioridad ${grupo}:</p>
+    <ul class="lista-envio">${pend.map(i => `<li><span class="chip ${evs[i].c} g${grupo}">${GRUPOS[+grupo][0]}</span><span><b>${esc(ss[i].nombre)}</b>${ss[i].distrito ? ` · distrito ${esc(ss[i].distrito)}` : ''} · ${esc(accionSectorMuni(evs[i]))}</span></li>`).join('')}</ul>
+    <div class="fila-botones"><button type="button" class="boton primario" data-despachar-ok="${grupo}">${ico('enviar')}<span>Sí, despachar (${pend.length})</span></button><button type="button" class="boton" data-cerrar>Cancelar</button></div>`);
 }
 /* Por anexo: familias, cultivos dañados (cuántas chacras con poco, la mitad o casi todo) y animales perdidos por especie. */
 function danosPorAnexo(m) {
@@ -1277,11 +1395,11 @@ function bloqueDanos(m) {
   const tarjeta = d => {
     const a = ayudaEstimada(d), enviada = (S.campo.ayudas || []).find(x => x.sector === d.anexo), i = m.ss.findIndex(s => s.nombre === d.anexo);
     return `<article class="dano ${enviada ? 'enviada' : ''}">
-      <header><b>${esc(d.anexo)}</b>${d.ejemplo ? '<span class="chip ejemplo">ejemplo</span>' : ''}<small>${d.reportes} ${d.reportes === 1 ? 'reporte' : 'reportes'}</small></header>
+      <header><b>${esc(d.anexo)}</b>${d.ejemplo ? '<span class="chip ejemplo">EJEMPLO</span>' : ''}<small>${d.reportes} ${d.reportes === 1 ? 'reporte' : 'reportes'}</small></header>
       <div class="dano-cifras"><div><b>${d.familias}</b><span>${d.familias === 1 ? 'familia' : 'familias'}</span></div><div><b>${d.chacras}</b><span>${d.chacras === 1 ? 'chacra dañada' : 'chacras dañadas'}</span></div><div><b>${d.animales}</b><span>${d.animales === 1 ? 'animal perdido' : 'animales perdidos'}</span></div></div>
       ${porTipoTxt(d) ? `<p class="dano-perdida">Se dañó: ${esc(porTipoTxt(d))}</p>` : perdidaTxt(d) ? `<p class="dano-perdida">Se perdió: ${esc(perdidaTxt(d))}</p>` : ''}
       <p class="envio">${ico('caja')}<span><b>${a.texto ? esc(a.texto) : 'Sin cifras para estimar'}</b></span></p>
-      ${d.tels.length ? `<p class="dano-tels">${d.tels.map(t => `<a class="boton chico" href="tel:${esc(t)}">${ico('telefono')}<span>${esc(t)}</span></a>`).join('')}</p>` : ''}
+      ${d.tels.length ? `<p class="dano-tels">${[...new Set(d.tels)].map(t => `<a class="boton chico" href="tel:${esc(t)}">${ico('telefono')}<span>${esc(t)}</span></a>`).join('')}</p>` : ''}
       <div class="fila-botones">
         ${d.ejemplo ? '' : enviada ? `<button type="button" class="boton listo" data-ayuda="${esc(d.anexo)}" data-quitar="1" aria-pressed="true">${ico('check')}<span>Ayuda enviada · ${esc(horaDeRegistro(enviada.registrado))}</span></button>`
           : `<button type="button" class="boton primario" data-ayuda="${esc(d.anexo)}" data-texto="${esc(a.texto)}" aria-pressed="false">${ico('enviar')}<span>Marcar ayuda enviada</span></button>`}
@@ -1293,14 +1411,15 @@ function bloqueDanos(m) {
   return `<div class="danos">
     <div class="bloque-cab"><h2>Ayuda estimada por anexo</h2><span>${l.length ? `${tot.reportes} ${tot.reportes === 1 ? 'reporte' : 'reportes'} con daño · ${familiasTxt(tot.familias)}` : 'sin reportes de daño'}</span></div>
     ${totTxt ? `<p class="ayuda-total">${ico('caja')}<span><b>En total:</b> ${esc(totTxt)}</span></p>` : ''}
+    <details class="nota-plegada regla-plegada" ${S.reglaAbierta ? 'open' : ''}><summary>Regla de cálculo: regla provisional del equipo, no norma oficial · tócala para cambiarla</summary>
     <div class="regla"><span><b>Regla de cálculo</b> <span class="chip ejemplo">regla provisional del equipo, no norma oficial</span></span>
       <span>${paso('frazadas', r.frazadas, 1)} frazadas por familia</span>
       <span>${paso('heno', r.heno, 1)} fardos de heno por animal afectado</span>
       <span>1 kit veterinario cada ${paso('kit', r.kit, 1)} animales afectados</span>
       <span>${paso('plastico', r.plastico, 1)} rollos de plástico por chacra dañada</span>
       <span>${paso('semilla', r.semilla, 1)} sacos de semilla por chacra perdida (casi todo)</span>
-      <small>Ajústala a lo que use tu municipio. "Animales afectados" son los que reportaron perdidos.</small></div>
-    ${l.length ? `<div class="dano-lista">${l.map(tarjeta).join('')}</div>` : `<p class="vacio-campo">Todavía no llega ningún reporte de daño de esta noche. Toca "Ver con reportes de ejemplo" en Avisos del campo para ver cómo se calcula.</p>`}
+      <small>Ajústala a lo que use tu municipio.</small></div></details>
+    ${l.length ? `<div class="dano-lista">${l.map(tarjeta).join('')}</div>` : `<p class="vacio-campo">Sin reportes de daño todavía. Toca "Ver con reportes de ejemplo" arriba para simular.</p>`}
   </div>`;
 }
 
@@ -1329,7 +1448,7 @@ function pintarMuni() {
       <td class="c-rancha">${celdaRancha(i)}</td>
       <td class="c-manana">${sig ? `<span class="sig ${sig.c}">${ico(sig.flecha, 'chico')}${num(sig.v)} °C</span><small>${sig.texto}</small>` : '–'}</td>
       <td class="c-campo">${c ? `<span class="marca ${c.dano ? 'dano' : c.helo ? 'helo' : c.hechos ? 'hecho' : ''}">${c.avisos}</span><small>${c.dano ? `${c.dano} con daño` : c.helo ? `${c.helo} heló` : c.total ? 'no heló' : 'ya protegen'}</small>` : '–'}</td>
-      <td class="c-enviar">${g === 1 ? `<b>Enviar hoy:</b> ${esc(e.envio)}` : g === 2 ? `Dejar listo: ${esc(e.envio)}` : g === 3 ? 'Avisar por SMS o radio' : '–'}</td>
+      <td class="c-enviar">${(g === 1 || g === 2) ? (() => { const env = (S.campo.ayudas || []).find(x => x.sector === s.nombre), acc = accionSectorMuni(e); return env ? `<button type="button" class="boton chico listo" data-ayuda="${esc(s.nombre)}" data-quitar="1" aria-pressed="true">${ico('check')}<span>${esc(horaDeRegistro(env.registrado))}</span></button>` : `<button type="button" class="boton chico primario" data-ayuda="${esc(s.nombre)}" data-texto="${esc(acc)}" aria-pressed="false">${ico('enviar')}<span>${acc}</span></button>`; })() : g === 3 ? 'Avisar por SMS o radio' : '–'}</td>
     </tr>`;
   };
   const cuerpo = !m.agrupada ? m.lista.map(fila).join('') : ORDEN_GRUPO.map(g => {
@@ -1337,48 +1456,62 @@ function pintarMuni() {
     const cerrado = g === 0 && !S.verVerdes && l.length < m.prioridad.length;
     return `<tr class="grupo-fila g${g}"><td colspan="${X ? 13 : 12}"><div><b>${GRUPOS[g][0]}</b><span>${GRUPOS[g][1]} · ${sectoresTxt(l.length)}</span>${g === 0 && l.length < m.prioridad.length ? `<button type="button" class="boton chico" data-a="verdes" aria-expanded="${!cerrado}">${cerrado ? 'Ver la lista' : 'Ocultar'}</button>` : ''}</div></td></tr>${cerrado ? '' : l.map(fila).join('')}`;
   }).join('');
-  const tarjetas = acciones.map(a => `<article class="hacer-t g${a.grupo}">
-      <header><b>${a.n}</b><span>${GRUPOS[a.grupo][0]}<small>${sectoresTxt(a.n)}</small></span></header>
-      <h3>${esc(a.titulo)}</h3><p>${esc(a.texto)}</p>${a.sectores ? `<p class="quienes">${esc(a.sectores)}</p>` : ''}${a.expuestos ? `<p class="expuestos">${esc(a.expuestos)} · INEI</p>` : ''}
-    </article>`).join('');
-  const sinRiesgo = m.de(0).length;
+  const ayudasReg = S.campo.ayudas || [], criticos = criticosDe(m), tab = S.muniTab || 'despacho', avisosN = avisosClasificados(m).length;
+  const p1 = m.de(1).length, p2 = m.de(2).length, p3 = m.de(3).length;
+  const filtrosActivos = (S.provincia ? 1 : 0) + (S.criterio !== 'peor' ? 1 : 0) + (S.orden !== 'riesgo' ? 1 : 0);
+  const ordenTxt = { riesgo: 'Prioridad', nombre: 'Nombre', empieza: 'Hora inicio', horas: 'Horas de riesgo', minima: 'Mínima aire', sensacion: 'Sensación crías', rancha: 'Rancha' }[S.orden] || 'Prioridad';
+  const titulo = criticos.length ? `${sectoresTxt(criticos.length)} en peligro esta noche` : p3 ? 'Noche para vigilar' : 'Esta noche no hay sectores en peligro';
+  const sub = [p1 ? `${p1} ${p1 === 1 ? 'urgente' : 'urgentes'}` : '', p2 ? `${p2} por alistar` : '', p3 ? `${p3} en vigilancia` : ''].filter(Boolean).join(' · ') || 'Sin acción esta noche';
+  const kpi = (v, tx, tabK, cls) => `<button type="button" class="hero-kpi ${cls}" data-munitab="${tabK}"><b>${v}</b><span>${tx}</span></button>`;
+  const hero = `<div class="muni-hero" style="--img:url('assets/muni_ayuda.webp')">
+    <div class="hero-txt"><small>${esc(n.nombre)} · ${S.provincia ? 'provincia de ' + esc(S.provincia) : 'Cordillera Blanca'}</small><h1>${esc(titulo)}</h1><p>${esc(sub)}</p></div>
+    <div class="hero-kpis">${kpi(p1, 'Prioridad 1', 'despacho', 'k1')}${kpi(p2, 'Prioridad 2', 'despacho', 'k2')}${kpi(avisosN, avisosN === 1 ? 'aviso' : 'avisos', 'seguimiento', 'k3')}${kpi(ayudasReg.length, ayudasReg.length === 1 ? 'ayuda enviada' : 'ayudas enviadas', 'seguimiento', 'k4')}</div>
+  </div>`;
+  const herramientas = `<div class="muni-herr">
+    <button type="button" class="boton chico" data-a="muni-filtros">${ico('ordenar')}<span>Filtrar${filtrosActivos ? ` (${filtrosActivos})` : ''}</span></button>
+    <button type="button" class="boton chico primario" data-a="pdf" title="Informe en PDF para imprimir">${ico('descargar')}<span>Informe PDF</span></button>
+    <details class="mas-exp"><summary class="boton chico">${ico('mas')}<span>Más</span></summary><div class="mas-menu">
+      ${INFORME.puedeCompartir() ? `<button type="button" class="boton chico" data-a="compartir-pdf">${ico('enviar')}<span>Compartir el PDF</span></button>` : ''}
+      <a class="boton chico" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(plano(textoBrigadas(n, m)))}">${ico('chat')}<span>Resumen por WhatsApp</span></a>
+      <button type="button" class="boton chico" data-a="csv">${ico('descargar')}<span>Tabla en CSV</span></button>
+    </div></details>
+    <button type="button" class="boton chico salir" data-a="muni-salir" title="Salir de la vista del municipio en este equipo">${ico('usuario')}<span>Cerrar sesión</span></button>
+  </div>`;
+  const vigilar = p3 ? `<p class="vigilar">${ico('ojo')}<span><b>${sectoresTxt(p3)} en vigilancia</b> (Prioridad 3): avisar por SMS o radio a las 6 p. m. <button type="button" class="enlace" data-munitab="tabla">Ver cuáles</button></span></p>` : '';
+  const vistaTab = tab === 'seguimiento'
+    ? `${bloqueAvisos(m)}${bloqueDanos(m)}`
+    : tab === 'tabla'
+      ? `${bloqueDistritos(m)}
+        <details class="tabla-plegada" ${S.tablaAbierta ? 'open' : ''}><summary>Ver tabla completa · ${sectoresTxt(m.prioridad.length)}</summary>
+        <div class="muni-barra">
+          <div class="hacer-chips">
+            <span class="chip">${esc(S.provincia || 'Todas las provincias')}</span>
+            <span class="chip">${esc(S.criterio === 'peor' ? 'Peor caso' : (combos.find(c => c[0] === S.criterio) || ['', S.criterio])[1])}</span>
+            <span class="chip">Orden: ${esc(ordenTxt)}</span>
+          </div>
+        </div>
+        <div class="tabla-caja"><table class="tabla${X ? ' con-expo' : ''}">
+          <thead><tr>
+            <th class="c-n" aria-sort="${S.orden === 'riesgo' ? 'ascending' : 'none'}"><button type="button" data-orden="riesgo" class="${S.orden === 'riesgo' ? 'on' : ''}" title="Ordenar por prioridad">N.º</button></th>
+            ${th('nombre', 'Sector', 'c-anexo')}<th class="c-riesgo">Prioridad</th>${X ? '<th class="c-expo">Expuestos en el distrito</th>' : ''}${th('empieza', 'La noche, de 6 p. m. a 7 a. m.', 'c-noche')}
+            ${th('horas', 'Horas de riesgo', 'c-horas')}${th('minima', 'Mínima del aire', 'c-min')}${th('sensacion', 'Sensación (crías)', 'c-sens')}
+            <th class="c-tipo">Tipo de helada</th>${th('rancha', 'Rancha de la papa', 'c-rancha')}<th class="c-manana">Noche siguiente</th><th class="c-campo">Avisos del campo</th><th class="c-enviar">Qué hacer</th>
+          </tr></thead>
+          <tbody>${cuerpo}</tbody>
+        </table></div>
+        <p class="nota pie-tabla">${esc(reglaPrioridad())} La prioridad es del peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con el viento).${X ? ' Dentro de cada prioridad el orden es riesgo = amenaza × exposición: van primero los distritos con más gente y más alpacas (INEI: población censada 2017 y alpacas del censo agropecuario 2012, cifras del distrito completo).' : ''} Rancha de la papa: unidades de tizón de SimCast (Fry et al., 1983) con la humedad y la temperatura del mismo modelo, para una variedad susceptible sin fumigar hace 7 días o más. Toca una fila para ver el detalle y su SMS.</p>
+        </details>`
+      : `${bloqueProtocolo(m)}${bloqueZonas(m)}${vigilar}${resumenRancha(m)}`;
   $('#panel').innerHTML = `<section class="pantalla muni">
-    <div class="muni-titulo"><h1>¿A dónde mandar ayuda primero?</h1><p>${esc(n.nombre)} · ${sectoresTxt(m.prioridad.length)}${S.provincia ? ' de ' + esc(S.provincia) : ' de la Cordillera Blanca'} · <button type="button" class="enlace" data-a="muni-salir">Salir de la vista del municipio</button></p></div>
-    <div class="exportar">
-      <button type="button" class="boton primario" data-a="pdf" title="Informe en PDF para imprimir">${ico('descargar')}<span>Informe PDF</span></button>
-      ${INFORME.puedeCompartir() ? `<button type="button" class="boton" data-a="compartir-pdf" title="Compartir el informe PDF con el menú del sistema">${ico('enviar')}<span>Compartir</span></button>` : ''}
-      <a class="boton" target="_blank" rel="noopener" title="Enviar el resumen por WhatsApp a las brigadas" href="https://wa.me/?text=${encodeURIComponent(plano(textoBrigadas(n, m)))}">${ico('chat')}<span>WhatsApp</span></a>
-      <button type="button" class="boton" data-a="csv" title="Descargar la tabla en CSV">${ico('descargar')}<span>CSV</span></button>
-    </div>
+    ${hero}
+    ${herramientas}
     ${S.modo === 'vivo' ? `<p class="nota-limite">${ico('info')}<span>Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</span></p>` : ''}
-    <div class="hacer">
-      <div class="bloque-cab"><h2>Qué hacer ahora</h2><span>${primero !== undefined ? `El frío empieza primero en ${esc(ss[primero].nombre)}, a las ${esc(evs[primero].ini)}` : 'Sin riesgo esta noche'}</span></div>
-      <div class="hacer-tarjetas n${acciones.length}">${tarjetas}</div>
-      <p class="hacer-pie">${ico('campana')}<span>${enRiesgo.length ? '<b>A las 7 a. m.</b> revisa los avisos del campo y reordena la ayuda según los daños. ' : ''}Van <b>${delCampo.avisos} ${delCampo.avisos === 1 ? 'aviso' : 'avisos'}</b>${delCampo.avisos ? ` de ${sectoresTxt(delCampo.sectores)}, ${delCampo.dano} con daño` : ''}.${enRiesgo.length && sinRiesgo ? ` ${sectoresTxt(sinRiesgo)} sin riesgo.` : ''}</span></p>
-      ${resumenRancha(m)}
-      ${bloqueAlerta(m)}
+    <div class="muni-tabs" role="tablist" aria-label="Secciones del municipio">
+      <button type="button" role="tab" data-munitab="despacho" class="${tab === 'despacho' ? 'on' : ''}" aria-selected="${tab === 'despacho'}">Qué hacer${criticos.length ? `<em>${criticos.length}</em>` : ''}</button>
+      <button type="button" role="tab" data-munitab="seguimiento" class="${tab === 'seguimiento' ? 'on' : ''}" aria-selected="${tab === 'seguimiento'}">Seguimiento${avisosN ? `<em>${avisosN}</em>` : ''}</button>
+      <button type="button" role="tab" data-munitab="tabla" class="${tab === 'tabla' ? 'on' : ''}" aria-selected="${tab === 'tabla'}">Distritos</button>
     </div>
-    ${bloqueDistritos(m)}
-    ${bloqueAvisos(m)}
-    ${bloqueDanos(m)}
-    <details class="tabla-plegada" ${S.tablaAbierta ? 'open' : ''}><summary>${ico('rejilla')}<span>Ver tabla completa</span><small>${sectoresTxt(m.prioridad.length)} · 12 columnas</small></summary>
-    <div class="muni-barra">
-      <h2>Todos los sectores</h2>
-      <label>Provincia<select id="filtroProv"><option value="">Todas (${ss.length})</option>${provs.map(pr => `<option value="${esc(pr)}" ${S.provincia === pr ? 'selected' : ''}>${esc(pr)} (${ss.filter(s => s.provincia === pr).length})</option>`).join('')}</select></label>
-      ${S.datos.noches.length > 1 ? `<label>Noche<select id="selNoche">${S.datos.noches.map((x, i) => `<option value="${i}" ${i === S.noche ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>` : ''}
-      <label>Vigilar<select id="criterio"><option value="peor">Peor caso (papa en flor o crías)</option>${combos.map(([v, t]) => `<option value="${v}" ${S.criterio === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    </div>
-    <div class="tabla-caja"><table class="tabla${X ? ' con-expo' : ''}">
-      <thead><tr>
-        <th class="c-n" aria-sort="${S.orden === 'riesgo' ? 'ascending' : 'none'}"><button type="button" data-orden="riesgo" class="${S.orden === 'riesgo' ? 'on' : ''}" title="Ordenar por prioridad">N.º</button></th>
-        ${th('nombre', 'Sector', 'c-anexo')}<th class="c-riesgo">Prioridad</th>${X ? '<th class="c-expo">Expuestos en el distrito</th>' : ''}${th('empieza', 'La noche, de 6 p. m. a 7 a. m.', 'c-noche')}
-        ${th('horas', 'Horas de riesgo', 'c-horas')}${th('minima', 'Mínima del aire', 'c-min')}${th('sensacion', 'Sensación (crías)', 'c-sens')}
-        <th class="c-tipo">Tipo de helada</th>${th('rancha', 'Rancha de la papa', 'c-rancha')}<th class="c-manana">Noche siguiente</th><th class="c-campo">Avisos del campo</th><th class="c-enviar">Qué hacer</th>
-      </tr></thead>
-      <tbody>${cuerpo}</tbody>
-    </table></div>
-    </details>
-    <p class="nota pie-tabla">${esc(reglaPrioridad())} La prioridad es del peor caso de cada sector: papa en flor (mínima del aire) o crías recién nacidas (sensación con el viento).${X ? ' Dentro de cada prioridad el orden es riesgo = amenaza × exposición: van primero los distritos con más gente y más alpacas (INEI: población censada 2017 y alpacas del censo agropecuario 2012, cifras del distrito completo).' : ''} Rancha de la papa: unidades de tizón de SimCast (Fry et al., 1983) con la humedad y la temperatura del mismo modelo, para una variedad susceptible sin fumigar hace 7 días o más; depende de qué tan bien predice el modelo la humedad alta. Toca una fila para ver el detalle y su SMS.</p>
+    <div class="muni-panel">${vistaTab}</div>
   </section>`;
 }
 
@@ -1420,7 +1553,7 @@ function datosInforme(n, m) {
   const conAvisos = m.prioridad.filter(i => campo[m.ss[i].nombre]).sort((a, b) => campo[m.ss[b].nombre].dano - campo[m.ss[a].nombre].dano || campo[m.ss[b].nombre].avisos - campo[m.ss[a].nombre].avisos);
   return {
     noche: plano(n.nombre), ambito: S.provincia ? `provincia de ${S.provincia} · ${sectoresTxt(m.prioridad.length)}` : `Cordillera Blanca (Áncash) · ${sectoresTxt(m.prioridad.length)}`,
-    generado: 'generado el ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    generado: 'generado el ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' · Marco: Ley N.° 29664 (SINAGERD) · Programa Presupuestal 0068',
     origen: S.modo === 'caso' ? 'Noche real de demostración: el GFS de esa fecha (Open-Meteo) pasado por el modelo de Qasa.' : 'Pronóstico en vivo: el GFS de hoy (Open-Meteo) pasado por el modelo de Qasa.',
     cuentas: { 1: m.de(1).length, 2: m.de(2).length, 3: m.de(3).length, 0: m.de(0).length },
     prioritarios: m.prioridad.filter(i => m.grupo[i] !== 0).slice(0, 3).map(i => { const e = m.evs[i], s = m.ss[i]; return {
@@ -1449,7 +1582,8 @@ function datosInforme(n, m) {
     notas: ['Fuente: modelo de inteligencia artificial del equipo ESTADIPROS, que afina el pronóstico global GFS (celdas de 27 km, vía Open-Meteo) a un mapa de 3 km con temperatura, humedad y viento. El modelo está congelado: no se reentrena con los avisos del campo.',
             reglaPrioridad() + (X ? ' La prioridad sale solo de la amenaza que da el modelo. Dentro de cada prioridad los sectores se ordenan por riesgo = amenaza × exposición (amenaza: promedio de la probabilidad de daño y de daño fuerte; exposición: parte de la población y de las alpacas de la zona que está en el distrito).' : ' La prioridad mide la amenaza que da el modelo; no incluye cuánta población o ganado hay en cada sector.'),
             ...(X ? ['Exposición: población censada por distrito, INEI, Censos Nacionales 2017 (Áncash, Resultados Definitivos, Tomo I, cuadro 1); alpacas por distrito, INEI, IV Censo Nacional Agropecuario 2012 (cuadro 110). Son cifras de todo el distrito, no del sector; varios sectores comparten distrito. No incluyen ovinos. No entran al modelo.'] : []),
-            `Limitaciones: el modelo predice la temperatura del aire a 2 m y la hoja puede estar más fría (por eso los umbrales de cultivo llevan ${num(S.malla.margen_hoja, 0)} °C de margen). Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca (Áncash). Umbrales de la papa: FAO, tabla 4.5. Umbrales de las crías: provisionales, definidos por el equipo.`],
+            `Limitaciones: el modelo predice la temperatura del aire a 2 m y la hoja puede estar más fría (por eso los umbrales de cultivo llevan ${num(S.malla.margen_hoja, 0)} °C de margen). Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca (Áncash). Umbrales de la papa: FAO, tabla 4.5. Umbrales de las crías: provisionales, definidos por el equipo.`,
+            'Marco: Ley N.° 29664 (SINAGERD) · Programa Presupuestal 0068.'],
   };
 }
 function informePDF() {
@@ -1550,6 +1684,7 @@ function pintar() {
   const y = $('#panel').scrollTop;
   kPintada = -1; if (S.vista === 'chacra') fijarPrincipal(); pintarCabecera();
   if (S.vista === 'muni') { pintarMuni(); pintarCampo(); } else pintarChacra();
+  if (S.animarPantalla) { const p = $('#panel .pantalla'); if (p) p.classList.add('animar'); S.animarPantalla = false; }
   $('#panel').scrollTop = y;
   ponerHora(S.hora);
   /* La rancha se pide cuando hace falta: en su pantalla, en Municipio y, en vivo, para la luz de "Rancha" de quien siembra papa. */
@@ -1726,9 +1861,10 @@ function hojaMuni(error = '') {
   const demo = S.malla.clave_demo;
   abrirHoja(`${cabHoja('Vista del municipio')}
     <p>Es para Defensa Civil y el municipio: ahí se ve qué anexos atender primero y se marca la ayuda enviada.</p>
-    <label class="buscador">${ico('edificio')}<input type="text" id="claveMuni" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Código del municipio" aria-label="Código del municipio"></label>
+    <label class="buscador">${ico('edificio')}<input type="password" id="claveMuni" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Código del municipio" aria-label="Código del municipio"></label>
     ${error ? `<p class="nota error" role="alert">${esc(error)}</p>` : ''}
-    ${demo ? `<p class="nota-limite">${ico('info')}<span>Demostración: el código es <b>${esc(demo)}</b>. En un municipio real lo define quien instala Qasa.</span></p>` : ''}
+    <p class="nota">Solo para el personal del municipio y de Defensa Civil. El código se pide de nuevo al cerrar la sesión o el navegador.</p>
+    ${demo ? `<details class="demo-codigo"><summary>¿Eres del jurado? Ver el código de demostración</summary><p>El código es <b>${esc(demo)}</b>. En un municipio real lo define quien instala Qasa.</p></details>` : ''}
     <div class="fila-botones"><button type="button" class="boton primario" data-a="clave-enviar">${ico('der')}<span>Entrar</span></button></div>`);
   const c = $('#claveMuni'); if (c) c.focus({ preventScroll: true });
 }
@@ -1740,12 +1876,12 @@ async function entrarMuni() {
   const clave = ($('#claveMuni') || {}).value || '';
   if (!clave.trim()) return hojaMuni('Escribe el código.');
   if (!(await comprobarClave(clave.trim()))) return hojaMuni('Ese código no es. Pídelo en tu municipio.');
-  MUNI.clave = clave.trim(); MUNI.ok = true; try { localStorage.setItem('qasa_muni', MUNI.clave); } catch (e) { /* sin almacenamiento */ }
+  MUNI.clave = clave.trim(); MUNI.ok = true; try { sessionStorage.setItem('qasa_muni', MUNI.clave); } catch (e) { /* sin almacenamiento */ }
   cerrarHoja(); cambiarVista('muni');
 }
 function salirMuni() {
-  MUNI.ok = false; MUNI.clave = ''; try { localStorage.removeItem('qasa_muni'); } catch (e) { /* sin almacenamiento */ }
-  S.ejemplos = false; cambiarVista('chacra');
+  MUNI.ok = false; MUNI.clave = ''; try { sessionStorage.removeItem('qasa_muni'); } catch (e) { /* sin almacenamiento */ }
+  S.ejemplos = false; cambiarVista('chacra'); aviso('Sesión del municipio cerrada. Para volver se pide el código.');
 }
 
 function hojaInfo() {
@@ -1831,13 +1967,30 @@ async function copiar(donde = '#textoCanal') {
   try { await navigator.clipboard.writeText(plano(t.textContent)); aviso('Copiado. Pégalo en tu mensaje.'); }
   catch (e) { const r = document.createRange(); r.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(r); aviso('Mantén presionado el texto para copiarlo.'); }
 }
+function hojaFiltrosMuni() {
+  const ss = S.malla.sectores, provs = [...new Set(ss.map(s => s.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
+  const combos = Object.entries(S.malla.perfiles).flatMap(([p, d]) => d.fases.map(f => [`${p}|${f.clave}`, `${d.nombre} · ${sinParentesis(f.nombre)}`]));
+  const ordenes = [['riesgo', 'Prioridad'], ['nombre', 'Nombre'], ['empieza', 'Hora de inicio'], ['horas', 'Horas de riesgo'], ['minima', 'Mínima del aire'], ['sensacion', 'Sensación crías'], ['rancha', 'Rancha']];
+  abrirHoja(`${cabHoja('Filtrar y ordenar', '<span class="hoja-sub">Vista del municipio</span>')}
+    <div class="muni-barra">
+      <label>Provincia<select id="filtroProv"><option value="">Todas (${ss.length})</option>${provs.map(pr => `<option value="${esc(pr)}" ${S.provincia === pr ? 'selected' : ''}>${esc(pr)} (${ss.filter(s => s.provincia === pr).length})</option>`).join('')}</select></label>
+      ${S.datos.noches.length > 1 ? `<label>Noche<select id="selNoche">${S.datos.noches.map((x, i) => `<option value="${i}" ${i === S.noche ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>` : ''}
+      <label>Vigilar<select id="criterio"><option value="peor" ${S.criterio === 'peor' ? 'selected' : ''}>Peor caso (papa en flor o crías)</option>${combos.map(([v, t]) => `<option value="${v}" ${S.criterio === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    </div>
+    <div class="grupo">Ordenar por</div>
+    <div class="opciones">${ordenes.map(([v, t]) => `<button type="button" class="boton chico ${S.orden === v ? 'on' : ''}" data-orden="${v}">${t}</button>`).join('')}</div>
+    <div class="fila-botones">
+      <button type="button" class="boton" data-a="muni-limpiar">${ico('cerrar')}<span>Limpiar</span></button>
+      <button type="button" class="boton primario" data-cerrar>${ico('check')}<span>Aplicar</span></button>
+    </div>`);
+}
 function cambiarVista(v) {
   if (v === 'muni' && !MUNI.ok) return hojaMuni();          // sin el código no hay vista del municipio
-  S.vista = v; detenerVoz(); pararReproduccion(); cerrarHoja(); S.zoom = Q.get('zoom') || ''; S.hora = horaInicial(); S.firmaCampo = null; pintar(); cargarCampo();
+  S.vista = v; S.animarPantalla = true; detenerVoz(); pararReproduccion(); cerrarHoja(); S.zoom = Q.get('zoom') || ''; S.hora = horaInicial(); S.firmaCampo = null; pintar(); cargarCampo();
 }
-function cambiarPestana(p) { S.pestana = p; S.vistaMapa = null; detenerVoz(); pintar(); $('#panel').scrollTop = 0; }
+function cambiarPestana(p) { S.pestana = p; S.vistaMapa = null; S.animarPantalla = true; detenerVoz(); pintar(); $('#panel').scrollTop = 0; }
 
-document.addEventListener('toggle', ev => { if (ev.target.classList && ev.target.classList.contains('tabla-plegada')) S.tablaAbierta = ev.target.open; }, true);
+document.addEventListener('toggle', ev => { const c = ev.target.classList; if (!c) return; if (c.contains('tabla-plegada')) S.tablaAbierta = ev.target.open; if (c.contains('regla-plegada')) S.reglaAbierta = ev.target.open; }, true);
 document.addEventListener('click', async ev => {
   if (ev.target.id === 'modal' || ev.target.closest('[data-cerrar]')) { cerrarHoja(); if (!ev.target.closest('[data-a]')) return; }
   const b = ev.target.closest('button, a.boton, [data-anexo]'); if (!b || b.disabled) return;
@@ -1864,18 +2017,48 @@ document.addEventListener('click', async ev => {
   else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; pintar(); }
   else if (d.canal) { S.canal = d.canal; detenerVoz(); pintar(); }
   else if (d.idioma) { S.idioma = d.idioma; detenerVoz(); pintar(); }
-  else if (d.orden) { S.orden = d.orden; pintar(); }
+  else if (d.munitab) { S.muniTab = d.munitab; S.animarPantalla = true; pintar(); $('#panel').scrollTop = 0; if (d.munitab === 'tabla') requestAnimationFrame(() => pintarMapa()); }
+  else if (d.orden) { S.orden = d.orden; pintar(); if ($('#modal').classList.contains('abierto') && b.closest('#hoja')) hojaFiltrosMuni(); }
   else if (d.noche !== undefined) { S.noche = +d.noche; detenerVoz(); alCambiarNoche(); }
   else if (d.estado) {                      // el municipio pasa un aviso al estado siguiente: nuevo → verificado → en camino → entregado
     const i = d.estado.lastIndexOf('|'), id = d.estado.slice(0, i), estado = d.estado.slice(i + 1);
+    const ahora = new Date().toLocaleTimeString('es-PE', { hour: 'numeric', minute: '2-digit' });
+    S.horasEstado[`${id}|${estado}`] = ahora;
     if (id.startsWith('ejemplo|')) { S.estadosEj = { ...(S.estadosEj || {}), [id]: estado }; pintar(); return; }
     b.disabled = true;
     try { recibirCampo(await enviar('/api/estado_aviso', { aviso: id, estado })); pintar(); aviso(`Aviso: ${ESTADO_TXT[estado].toLowerCase()}.`); }
     catch (e) { aviso('No se pudo guardar. Inténtalo otra vez.'); b.disabled = false; }
   }
+  else if (d.a === 'muni-filtros') hojaFiltrosMuni();
+  else if (d.a === 'muni-limpiar') { S.provincia = ''; S.criterio = 'peor'; S.orden = 'riesgo'; S.hora = horaInicial(); pintar(); if (b.closest('#hoja')) hojaFiltrosMuni(); }
+  else if (d.despachar) hojaDespacharGrupo(+d.despachar);
+  else if (d.zavisar) hojaAlertaMuni(d.zavisar);
+  else if (d.zdespachar) hojaDespacharZona(d.zdespachar);
+  else if (d.zdespOk) {
+    const m = filasMuni(nocheActual()), Z = ZONAS[d.zdespOk], pend = criticosDe(m, d.zdespOk).filter(k => !conAyuda(m, k));
+    if (!pend.length) return cerrarHoja();
+    b.disabled = true;
+    try {
+      let r; for (const k of pend) r = await enviar('/api/ayuda', { anexo: m.ss[k].nombre, ayuda: mayus(Z.carga), enviada: true });
+      recibirCampo(r); cerrarHoja(); pintar(); aviso(`Despachado: ${Z.carga} a ${sectoresTxt(pend.length)}.`, 5000);
+    } catch (e) { b.disabled = false; aviso('No se pudo guardar todo el despacho. Inténtalo otra vez.'); }
+  }
+  else if (d.a === 'coe') { marcarCoe(nocheActual().clave); pintar(); }
+  else if (d.festado !== undefined) { S.filtroEstado = d.festado; pintar(); }
+  else if (d.despacharOk) {
+    const g = +d.despacharOk, m = filasMuni(nocheActual()), { ss, evs } = m, ayudas = S.campo.ayudas || [];
+    const pend = m.de(g).filter(i => !ayudas.some(x => x.sector === ss[i].nombre));
+    if (!pend.length) return cerrarHoja();
+    b.disabled = true;
+    try {
+      let r;
+      for (const i of pend) r = await enviar('/api/ayuda', { anexo: ss[i].nombre, ayuda: accionSectorMuni(evs[i]), enviada: true });
+      recibirCampo(r); cerrarHoja(); pintar(); aviso(`Ayuda enviada a toda la Prioridad ${g} (${sectoresTxt(pend.length)}).`, 5000);
+    } catch (e) { b.disabled = false; aviso('No se pudo guardar todo el despacho. Inténtalo otra vez.'); }
+  }
   else if (d.a === 'alerta-muni') hojaAlertaMuni();
   else if (d.a === 'alerta-confirmar') {
-    const m = filasMuni(nocheActual()), l = [...m.de(1), ...m.de(2)].map(k => m.ss[k].nombre); b.disabled = true;
+    const m = filasMuni(nocheActual()), l = criticosDe(m, S.alertaZona || '').map(k => m.ss[k].nombre); b.disabled = true;
     try { recibirCampo(await enviar('/api/alerta', { sectores: l })); cerrarHoja(); pintar(); aviso(`Alerta registrada para ${sectoresTxt(l.length)}. Demostración: no se envió ningún SMS.`, 6000); }
     catch (e) { aviso('No se pudo registrar. Inténtalo otra vez.'); b.disabled = false; }
   }
@@ -1982,7 +2165,7 @@ document.addEventListener('change', ev => {
   if (ev.target.id === 'rAcepta') { const e = $('#rError'); if (e) e.classList.add('oculto'); return; }
   if (ev.target.id === 'filtroProv') { S.provincia = ev.target.value; S.hora = horaInicial(); pintar(); }
   else if (ev.target.id === 'criterio') { S.criterio = ev.target.value; pintar(); }
-  else if (ev.target.id === 'selNoche') { S.noche = +ev.target.value; alCambiarNoche(); }
+  else if (ev.target.id === 'selNoche') { S.noche = +ev.target.value; alCambiarNoche(); if ($('#modal').classList.contains('abierto') && ev.target.closest('#hoja')) hojaFiltrosMuni(); }
 });
 document.addEventListener('input', ev => {
   if (ev.target.id === 'bBusca') { B.filtro = ev.target.value; $('#bSectores').innerHTML = bLista(); }

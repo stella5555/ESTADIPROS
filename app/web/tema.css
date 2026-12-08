@@ -5,18 +5,20 @@
 :root {
   --fuente: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: Consolas, "Lucida Console", "Courier New", monospace;
-  --radio: 14px;
-  --radio-chico: 10px;
+  --radio: 16px;
+  --radio-chico: 11px;
 
   /* Semáforo sólido: el fondo y el texto que va encima. Siempre se acompaña de un ícono y una palabra. */
-  --rojo: #c8322b;   --sobre-rojo: #ffffff;
-  --ambar: #ffb224;  --sobre-ambar: #1d1400;
-  --verde: #1f7a48;  --sobre-verde: #ffffff;
+  --rojo: #E5483D;   --sobre-rojo: #070B14;
+  --ambar: #FFC94D;  --sobre-ambar: #1D1400;
+  --verde: #3DBE7A;  --sobre-verde: #062012;
 
-  /* Tejido andino: solo adorno (la manta de la viñeta). */
-  --tejido-1: #c92e3d;
-  --tejido-2: #f4b731;
-  --tejido-3: #e28743;
+  /* Paleta de marca, sacada del logo: noche andina, azul del copo, escarcha y el fuego de la gota.
+     El fuego es solo adorno (logo, barra de arriba, bordes): nunca en botones ni avisos, para no confundirlo con el ámbar. */
+  --marca-noche: #0B1A36;  --marca-copo: #0C3263;  --marca-escarcha: #E1F3FD;  --marca-fuego: #FE9F03;
+  --tejido-1: #B8325A;
+  --tejido-2: #FE9F03;
+  --tejido-3: #FE9F03;
 
   /* Viñeta de la Alerta: la alpaca guía y su cobertizo (arte de Antigravity). */
   --vin-cielo-a: #0b1230;   --vin-cielo-b: #24376f;   --vin-helada: #3d6aa8;   --vin-suelo: #284b3a;
@@ -34,52 +36,52 @@
 :root,
 :root[data-tema="oscuro"] {
   color-scheme: dark;
-  --fondo: #0b1026;
-  --sup: #141b3d;            /* tarjetas */
-  --sup-2: #1d2755;          /* botones y zonas hundidas */
-  --borde: #33407a;          /* separadores */
-  --borde-fuerte: #6676bd;   /* contorno de botones y campos */
-  --tinta: #f4f6ff;
-  --tenue: #c0c9e8;
-  --acento: #9fe8ff;         /* hielo: lo que se puede tocar y lo elegido */
-  --sobre-acento: #06243a;
+  --fondo: #0B1A36;
+  --sup: #10264A;            /* tarjetas */
+  --sup-2: #173463;          /* botones y tarjetas elevadas */
+  --borde: #284A7E;          /* separadores */
+  --borde-fuerte: #5679B3;   /* contorno de botones y campos */
+  --tinta: #EEF7FD;
+  --tenue: #B5C6E2;
+  --acento: #9FE3FF;         /* hielo: lo que se puede tocar y lo elegido */
+  --sobre-acento: #04203A;
 
   /* Semáforo como texto o trazo sobre fondo oscuro. */
-  --t-rojo: #ff8a80;
-  --t-ambar: #ffc24d;
-  --t-verde: #5fdc9b;
+  --t-rojo: #FF8A80;
+  --t-ambar: #FFC94D;
+  --t-verde: #5FDC9B;
   /* Semáforo en celdas pequeñas (tira de la noche, franjas del gráfico). */
-  --c-rojo: #e5483d;
-  --c-ambar: #f5a623;
-  --c-verde: #3f7f68;
+  --c-rojo: #E5483D;
+  --c-ambar: #FFC94D;
+  --c-verde: #3DBE7A;
 
-  --hielo: #8fdcff;
+  --hielo: #9FE3FF;
   --frio: rgba(96, 168, 255, .5);
-  --sombra: 0 12px 32px rgba(0, 0, 0, .5);
-  --velo: rgba(4, 7, 20, .74);
+  --sombra: 0 8px 24px rgba(3, 8, 24, .36);
+  --velo: rgba(4, 9, 24, .76);
 }
 
 :root[data-tema="claro"] {
   color-scheme: light;
-  --fondo: #f3f4f8;
-  --sup: #ffffff;
-  --sup-2: #e9ecf5;
-  --borde: #cfd4e3;
-  --borde-fuerte: #7d86a6;
-  --tinta: #131936;
-  --tenue: #4a5373;
-  --acento: #1d3a8a;
-  --sobre-acento: #ffffff;
+  --fondo: #F1F6FB;
+  --sup: #FFFFFF;
+  --sup-2: #E4EDF7;
+  --borde: #D2DDEB;
+  --borde-fuerte: #7B8DAE;
+  --tinta: #0B1A36;
+  --tenue: #44567A;
+  --acento: #134A8E;
+  --sobre-acento: #FFFFFF;
 
-  --t-rojo: #a8231d;
-  --t-ambar: #8a5300;
-  --t-verde: #17663a;
-  --c-rojo: #d93a30;
-  --c-ambar: #f0a020;
-  --c-verde: #9bc9b0;
+  --t-rojo: #B0251C;
+  --t-ambar: #875000;
+  --t-verde: #146E3D;
+  --c-rojo: #E5483D;
+  --c-ambar: #FFC94D;
+  --c-verde: #3DBE7A;
 
-  --hielo: #3d9be0;
+  --hielo: #134A8E;
   --frio: rgba(70, 150, 235, .4);
-  --sombra: 0 12px 32px rgba(19, 25, 54, .22);
-  --velo: rgba(19, 25, 54, .5);
+  --sombra: 0 8px 24px rgba(14, 30, 58, .12);
+  --velo: rgba(14, 30, 58, .5);
 }
