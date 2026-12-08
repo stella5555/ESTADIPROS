@@ -334,5 +334,54 @@ window.QASA_MAPA = (() => {
   /* Colores de la leyenda, los mismos de las celdas: [[rótulo, color CSS], ...] del más frío al menos frío. */
   const leyenda = tema => (CLASES[tema] || CLASES.oscuro).map(k => [k[5], `rgba(${k[1]},${k[2]},${k[3]},${k[4]})`]);
 
-  return { iniciar, pintar, ajustar, leyenda, captura };
+  /* Mapa chico del relieve, sin datos del pronóstico. Sirve para elegir la chacra en la bienvenida (los sectores van como
+     puntos) y para la pantalla de espera: con bloque = 9 se ve en cuadros de 27 km, como mira el pronóstico global, y con
+     bloque = 1 en las celdas de 3 km del modelo. Solo usa la altura oficial de la malla (fila 0 = sur). */
+  const MINI = [[0, 22, 34, 58], [2400, 26, 52, 70], [3200, 40, 78, 84], [3800, 74, 100, 96], [4400, 112, 118, 126], [4900, 170, 186, 208], [5600, 240, 247, 255]];
+  const minis = {};
+  function relieveMini(malla, bloque) {
+    if (minis[bloque]) return minis[bloque];
+    const R = malla.filas, C = malla.columnas, dem = malla.dem, cv = document.createElement('canvas'); cv.width = C; cv.height = R;
+    const g = cv.getContext('2d'), img = g.createImageData(C, R), d = img.data, L = [-0.52, 0.56, 0.645], k = 2.3 / (2 * KM * 1000);
+    const medias = {};
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      let z = dem[r * C + c], f = 1;
+      if (bloque > 1) {                         // un solo color por cuadro: la altura media, como la ve una celda del pronóstico global
+        const br = Math.floor((R - 1 - r) / bloque), bc = Math.floor(c / bloque), id = br * 1000 + bc;
+        if (!(id in medias)) {
+          let s = 0, n = 0;
+          for (let a = 0; a < R; a++) if (Math.floor((R - 1 - a) / bloque) === br) for (let b = bc * bloque; b < Math.min(C, (bc + 1) * bloque); b++) { s += dem[a * C + b]; n++; }
+          medias[id] = s / n;
+        }
+        z = medias[id];
+      } else {                                  // sombra suave del relieve, con la luz desde el noroeste
+        const nx = -(dem[r * C + Math.min(C - 1, c + 1)] - dem[r * C + Math.max(0, c - 1)]) * k, ny = -(dem[Math.min(R - 1, r + 1) * C + c] - dem[Math.max(0, r - 1) * C + c]) * k;
+        f = 0.55 + 0.75 * limita((nx * L[0] + ny * L[1] + L[2]) / Math.sqrt(nx * nx + ny * ny + 1), 0, 1);
+      }
+      const col = colorAltura(MINI, z), o = ((R - 1 - r) * C + c) * 4;
+      d[o] = Math.min(255, col[0] * f); d[o + 1] = Math.min(255, col[1] * f); d[o + 2] = Math.min(255, col[2] * f); d[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return (minis[bloque] = cv);
+  }
+  function mini(cv, malla, { px = 6, bloque = 1, suave = false, puntos = [] } = {}) {
+    const R = malla.filas, C = malla.columnas, W = C * px, H = R * px;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d');
+    g.imageSmoothingEnabled = suave; g.imageSmoothingQuality = 'high'; g.clearRect(0, 0, W, H); g.drawImage(relieveMini(malla, bloque), 0, 0, W, H);
+    if (bloque > 1) {                           // la rejilla de 27 km
+      g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = Math.max(1, px / 4); g.beginPath();
+      for (let x = bloque; x < C; x += bloque) { g.moveTo(x * px, 0); g.lineTo(x * px, H); }
+      for (let y = bloque; y < R; y += bloque) { g.moveTo(0, y * px); g.lineTo(W, y * px); }
+      g.stroke();
+    }
+    const punto = (p, radio, relleno, borde, ancho) => {
+      g.beginPath(); g.arc((p.columna + 0.5) * px, (R - 1 - p.fila + 0.5) * px, radio, 0, 2 * Math.PI);
+      g.fillStyle = relleno; g.fill(); g.lineWidth = ancho; g.strokeStyle = borde; g.stroke();
+    };
+    puntos.filter(p => !p.sel).forEach(p => punto(p, px * 0.62, 'rgba(244,246,255,.92)', 'rgba(6,12,34,.85)', px * 0.22));
+    puntos.filter(p => p.sel).forEach(p => { punto(p, px * 2.1, 'rgba(159,232,255,.28)', 'rgba(159,232,255,.9)', px * 0.25); punto(p, px * 1.05, '#9fe8ff', '#ffffff', px * 0.4); });
+  }
+
+  return { iniciar, pintar, ajustar, leyenda, captura, mini };
 })();

@@ -1,5 +1,5 @@
 /* Qasa · Escudo contra Heladas · pantallas e interacción.
-   Los datos vienen de app/servidor.py (/api/malla, /api/datos, /api/punto, /api/reporte, /api/accion, /api/campo, /api/rancha).
+   Los datos vienen de app/servidor.py (/api/malla, /api/datos, /api/estado, /api/punto, /api/reporte, /api/accion, /api/campo, /api/rancha).
    Los dibujos están en arte.js, el mapa en mapa.js y los colores en tema.css. Sin librerías. */
 'use strict';
 
@@ -13,6 +13,8 @@ const limita = (x, a, b) => Math.max(a, Math.min(b, x));
 const nivelRiesgo = e => (e && e.nivel) || nivelPorPct(e ? e.p : 0);
 const nivelPorPct = p => (p >= 75 ? 'Muy alto' : p >= 50 ? 'Alto' : p >= 15 ? 'Medio' : 'Bajo');
 const sinParentesis = t => t.replace(/\s*\(.*\)/, '');
+const sinTildes = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const escribiendo = () => !!document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
 /* "9 p. m." no debe partirse entre dos líneas: al leer los datos se une con espacios duros. plano() los quita antes de copiar, enviar o exportar. */
 const leerJSON = async r => JSON.parse((await r.text()).replace(/(\d) ([ap])\. m\./g, '$1\u00a0$2.\u00a0m.'));
 const plano = t => String(t).replace(/\u00a0/g, ' ');
@@ -20,11 +22,20 @@ const plano = t => String(t).replace(/\u00a0/g, ' ');
 const ICO_COLOR = { rojo: 'copo', ambar: 'alerta', verde: 'ok' };
 const NOMBRE_COLOR = { rojo: 'Rojo', ambar: 'Ámbar', verde: 'Verde' };
 const ICO_PERFIL = { papa: 'brote', maiz: 'maiz', crias: 'cria' };
+/* Cómo se le dice a cada perfil en la bienvenida y en la cabecera "Mi chacra": corto y con sus palabras. */
+const CORTO_PERFIL = { papa: 'Papa', maiz: 'Maíz', crias: 'Alpaca u oveja' };
+const SUB_PERFIL = { papa: 'helada y rancha', maiz: 'helada', crias: 'crías: frío y viento' };
 const ICO_RANCHA = { rojo: 'gota', ambar: 'alerta', verde: 'ok' };
 const NIVEL_RANCHA = { rojo: 'Alto', ambar: 'Medio', verde: 'Sin riesgo' };
 /* Pueblos de referencia: su nombre va siempre en el mapa, como en cualquier mapa, aunque estén en verde. */
 const PUEBLOS = new Set(['Huaraz', 'Carhuaz', 'Yungay', 'Caraz', 'Recuay', 'Huari', 'Chiquián', 'Aija', 'Chacas', 'San Luis', 'Piscobamba', 'Pomabamba', 'Chavín de Huántar', 'Cátac']);
-const PESTANAS = [['alerta', 'copo', 'Alerta'], ['plan', 'plan', 'Plan'], ['mapa', 'mapa', 'Mapa'], ['avisar', 'megafono', 'Avisar']];
+/* "mapa" sigue siendo una pantalla, pero en el celular ya no tiene pestaña: se abre desde "Ver más". */
+const PESTANAS = [['alerta', 'copo', 'Alerta'], ['plan', 'plan', 'Plan'], ['clima', 'sol', 'Semana'], ['mapa', 'mapa', 'Mapa'], ['avisar', 'megafono', 'Avisar']];
+/* Desde esta altura la lista de sectores dice "puna" (región Puna de Pulgar Vidal: de 4,000 m hacia arriba): ahí lo común es criar alpacas u ovejas. */
+const PUNA_M = 4000;
+/* Sector con el que abre la app si nadie eligió todavía: uno de valle donde se siembra papa; para las crías, uno de puna. */
+const SECTOR_VALLE = 'Chavín de Huántar', SECTOR_PUNA = 'Carpa';
+const PERDIDA = { poco: 'poco', mitad: 'la mitad', casi_todo: 'casi todo' };
 /* Cómo se cuenta en el municipio cada práctica que el agricultor marcó como hecha. */
 const HECHO = { riego: 'Regó la chacra', cobertura: 'Cubrió los surcos con paja o manta', alistar: 'Tiene lista la paja o la manta',
                 revisar: 'Volverá a mirar la alerta a las 6 p. m.', cobertizo: 'Guardó las crías en el cobertizo', cama: 'Les puso cama seca',
@@ -32,16 +43,23 @@ const HECHO = { riego: 'Regó la chacra', cobertura: 'Cubrió los surcos con paj
 
 const Q = new URLSearchParams(location.search);
 const guardado = (() => { try { return JSON.parse(localStorage.getItem('qasa') || '{}'); } catch (e) { return {}; } })();
+/* La vista Municipio pide un código (lo comprueba el servidor). Sin él, la app es solo "Mi chacra": nadie se despacha su propia ayuda. */
+const leerLocal = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const MUNI = { clave: Q.get('clave') || leerLocal('qasa_muni'), ok: false };
+const cabeceras = () => (MUNI.ok ? { 'X-Qasa-Clave': MUNI.clave } : {});
+const CAMPO_VACIO = () => ({ reportes: [], acciones: [], ayudas: [], ahora: '' });
 const S = {
-  malla: null, datos: null, noche: 0, campo: { reportes: [], acciones: [], ahora: '' }, firmaCampo: null, vistos: null,
-  modo: Q.get('modo') === 'caso' ? 'caso' : 'vivo', vista: Q.get('vista') === 'muni' ? 'muni' : 'chacra',
-  pestana: PESTANAS.some(p => p[0] === Q.get('pestana')) ? Q.get('pestana') : ({ costo: 'plan', reporte: 'plan' }[Q.get('abrir')] || 'alerta'),
+  malla: null, datos: null, noche: 0, campo: CAMPO_VACIO(), firmaCampo: null, vistos: null,
+  modo: Q.get('modo') === 'caso' ? 'caso' : 'vivo', vista: 'chacra',
+  clima: {}, dia: 0, ficha: null, ejemplos: false, regla: null,
+  pestana: PESTANAS.some(p => p[0] === Q.get('pestana')) ? Q.get('pestana') : ({ reporte: 'plan' }[Q.get('abrir')] || 'alerta'),
   sector: 0, perfil: Q.get('perfil') || guardado.perfil || 'papa', fase: Q.get('fase') || guardado.fase || 'floracion', faseNoSe: !!guardado.faseNoSe,
   hora: 0, fuente: Q.get('fuente') === 'gfs' ? 'gfs' : 'qasa', idioma: Q.get('idioma') === 'qu' ? 'qu' : 'es',
   canal: ['sms', 'whatsapp', 'voz'].includes(Q.get('canal')) ? Q.get('canal') : 'sms', jugando: false,
   provincia: Q.get('provincia') || '', criterio: Q.get('criterio') || 'peor', orden: 'riesgo', verVerdes: Q.has('verdes'), zoom: Q.get('zoom') || '',
-  punto: null, bienvenida: false, eligiendoEnMapa: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
-  detalle: Q.get('abrir') === 'detalle',            // Alerta: lo que hay detrás de "Ver detalle"
+  punto: null, bienvenida: false, costo: guardado.costo ?? 150, perdida: guardado.perdida ?? 1000,
+  detalle: ['detalle', 'porque'].includes(Q.get('abrir')),            // Alerta: lo que hay detrás de "Ver más"
+  actualizando: false,                              // el servidor está calculando un pronóstico más nuevo que el que se ve
   /* Rancha de la papa: otro riesgo sobre el mismo modelo. Variedad, última fumigación y lo que responde /api/rancha. */
   riesgo: (Q.has('perfil') ? Q.get('perfil') : guardado.riesgo) === 'rancha' ? 'rancha' : 'helada',
   rRes: ['S', 'MS', 'MR'].includes(Q.get('variedad')) ? Q.get('variedad') : (guardado.rRes || 'S'), rNoSe: Q.has('variedad') ? false : guardado.rNoSe !== false,
@@ -101,9 +119,47 @@ function horaDeRegistro(t) {                       // "2026-12-06 18:42:10" -> "
   return `${+m[1] % 12 || 12}:${m[2]}\u00a0${+m[1] < 12 ? 'a.\u00a0m.' : 'p.\u00a0m.'}`;
 }
 
+/* ------------------------------------------------------------------ pantalla de espera */
+/* Mientras el servidor prepara el pronóstico (la primera vez tarda entre 1 y 3 minutos) no hay pantalla en blanco:
+   se ve el relieve pasar de las celdas de 27 km del pronóstico global a las de 3 km del modelo, y en qué paso va el servidor
+   (/api/estado). Después casi no se ve: el servidor guarda el último pronóstico y lo entrega al instante. */
+const ETAPAS = [['modelo', 'Cargar el modelo de la competencia'], ['gfs', 'Bajar el pronóstico global (GFS)'], ['calculo', 'Afinarlo a cuadros de 3 km'], ['alerta', 'Armar la alerta de cada sector']];
+const espera = { reloj: null, desde: 0, etapa: '' };
+function dibujarEspera() {
+  const a = $('#esperaGrueso'), b = $('#esperaFino'); if (!a || !b || !S.malla || a.dataset.listo) return;
+  MAPA.mini(a, S.malla, { px: 8, bloque: 9 }); MAPA.mini(b, S.malla, { px: 8 }); a.dataset.listo = '1';
+  $('#cargando .espera-mapa').classList.remove('oculto');
+}
+function pintarEspera() {
+  const c = $('#cargando'); if (c.classList.contains('oculto') || c.classList.contains('error')) return;
+  dibujarEspera();
+  const i = ETAPAS.findIndex(x => x[0] === espera.etapa), lleva = Math.round((Date.now() - espera.desde) / 1000);
+  $('#cargandoTxt').innerHTML = S.modo === 'caso' ? 'Trayendo la noche real de helada…'
+    : S.vista === 'chacra' && S.malla && !S.bienvenida ? `Preparando el pronóstico de <b>${esc(lugar().nombre)}</b>…` : 'Preparando el pronóstico de esta noche…';
+  $('#cargandoPasos').innerHTML = ETAPAS.map(([, t], j) =>
+    `<li class="${i < 0 ? '' : j < i ? 'hecho' : j === i ? 'ahora' : ''}">${i >= 0 && j < i ? ico('check') : i >= 0 && j === i ? '<i class="aro chico"></i>' : '<i class="pend"></i>'}<span>${t}</span></li>`).join('');
+  $('#cargandoNota').textContent = lleva >= 6 ? `Lleva ${lleva} s. La primera vez tarda entre 1 y 3 minutos; después abre al instante, porque el último pronóstico queda guardado.` : '';
+}
+function iniciarEspera() {
+  const c = $('#cargando'); c.classList.remove('oculto', 'error'); $('#cargandoOtraVez').classList.add('oculto');
+  espera.desde = Date.now(); espera.etapa = ''; pintarEspera();
+  clearInterval(espera.reloj);
+  espera.reloj = setInterval(async () => {
+    try { const e = await (await fetch('/api/estado')).json(); if (e.etapa && e.etapa !== 'listo') espera.etapa = e.etapa; } catch (x) { /* un servidor anterior no tiene esta ruta: se sigue sin pasos */ }
+    pintarEspera();
+  }, 1500);
+}
+function terminarEspera() { clearInterval(espera.reloj); const c = $('#cargando'); c.classList.add('oculto'); c.classList.remove('error'); }
+function fallaEspera(txt) {
+  clearInterval(espera.reloj); const c = $('#cargando'); c.classList.remove('oculto'); c.classList.add('error');
+  $('#cargandoTxt').textContent = txt; $('#cargandoPasos').innerHTML = ''; $('#cargandoNota').textContent = '';
+  $('#cargandoOtraVez').classList.toggle('oculto', !S.malla);
+}
+
 async function cargarDatos() {
-  const c = $('#cargando'); c.classList.remove('oculto'); c.querySelector('.aro').style.display = ''; detenerVoz(); S.jugando = false;
-  $('#cargandoTxt').textContent = S.modo === 'caso' ? 'Trayendo la noche real de helada…' : 'Leyendo el pronóstico de esta noche… (la primera vez tarda cerca de un minuto)';
+  detenerVoz(); S.jugando = false;
+  /* Con el servidor ya listo la respuesta llega enseguida y la pantalla de espera ni se ve; al abrir la app sí se muestra desde el inicio. */
+  const t = setTimeout(iniciarEspera, S.datos ? 350 : 0);
   pintarCabecera();
   try {
     const r = await fetch('/api/datos?modo=' + S.modo), d = await leerJSON(r);
@@ -112,12 +168,44 @@ async function cargarDatos() {
     /* El punto elegido se vuelve a pedir antes de cambiar de datos: sus noches deben ser las del modo nuevo. */
     const punto = S.punto ? await pedirPunto(S.punto.fila, S.punto.columna).catch(() => null) : null;
     S.datos = d; S.punto = punto; S.noche = Math.max(0, d.noches.findIndex(n => n.relativa === 0));
-    S.vistos = null; S.firmaCampo = null; S.campo = { reportes: [], acciones: [], ahora: '' };
-    c.classList.add('oculto'); alCambiarNoche();
+    S.vistos = null; S.firmaCampo = null; S.campo = CAMPO_VACIO(); S.actualizando = false; S.clima = {}; S.dia = 0;
+    clearTimeout(t); terminarEspera(); alCambiarNoche(); vigilar();
   } catch (e) {
-    $('#cargandoTxt').textContent = 'No se pudo leer el pronóstico (' + e.message + '). Revisa la conexión a internet y recarga la página.';
-    c.querySelector('.aro').style.display = 'none';
+    clearTimeout(t); fallaEspera('No se pudo leer el pronóstico (' + e.message + '). Revisa la conexión a internet.');
   }
+}
+
+/* El servidor entrega al instante el último pronóstico que tiene y calcula el siguiente en segundo plano. Aquí se le pregunta
+   cada 30 s (cada 4 s mientras calcula) si ya hay uno más nuevo que el que se ve, y se cambia sin tapar la pantalla. */
+let relojEstado = null, refrescando = false;
+async function vigilar() {
+  clearTimeout(relojEstado); let pronto = false;
+  if (!document.hidden && S.datos) {
+    try {
+      const e = await (await fetch('/api/estado')).json(), act = (e.actualizando || []).includes(S.modo), sello = e.sellos && e.sellos[S.modo];
+      pronto = act || !!pidiendoRancha[S.modo];
+      if (act !== S.actualizando) { S.actualizando = act; pintarCabecera(); }
+      const av = $('#ranchaAvance'); if (av) av.textContent = e.rancha ? `Va en ${e.rancha}.` : '';
+      if (sello && S.datos.sello && sello !== S.datos.sello) await refrescarDatos();
+    } catch (x) { /* sin servidor o sin esta ruta: se vuelve a preguntar después */ }
+  }
+  relojEstado = setTimeout(vigilar, pronto ? 4000 : 30000);
+}
+async function refrescarDatos() {
+  if (refrescando || hojaAbierta() || bAbierta() || escribiendo()) return;      // no se cambia nada debajo de quien está eligiendo o escribiendo
+  refrescando = true;
+  try {
+    const modo = S.modo, r = await fetch('/api/datos?modo=' + modo), d = await leerJSON(r);
+    if (!r.ok || d.error || !d.noches.length || modo !== S.modo) return;
+    const antes = nocheActual(), clave = antes && antes.clave, eraHoy = antes && antes.relativa === 0;
+    const punto = S.punto ? await pedirPunto(S.punto.fila, S.punto.columna).catch(() => null) : null;
+    S.datos = d; if (S.punto) S.punto = punto; S.actualizando = false; S.clima = {};
+    const k = eraHoy ? -1 : d.noches.findIndex(n => n.clave === clave);       // quien miraba "esta noche" sigue en "esta noche", aunque cambie el día
+    S.noche = k >= 0 ? k : Math.max(0, d.noches.findIndex(n => n.relativa === 0));
+    S.hora = limita(S.hora, 0, nocheActual().horas.length - 1);
+    pintar(); cargarCampo();
+  } catch (e) { /* se queda con lo que ya se veía */ }
+  refrescando = false;
 }
 
 /* La rancha se pide aparte: el servidor pasa el modelo por 7 días hacia atrás y 3 hacia adelante, y eso tarda más. */
@@ -132,6 +220,7 @@ async function cargarRancha(refrescar = false) {
     S.rancha[modo] = d;
   } catch (e) { if (!S.rancha[modo]) S.ranchaError[modo] = e.message; }
   pidiendoRancha[modo] = false;
+  if (escribiendo() && !esRancha()) return;           // quien está escribiendo sus cuentas en el Plan no pierde el cursor
   if (!refrescar || !hojaAbierta()) pintar();
 }
 async function cargarRanchaPunto() {
@@ -162,24 +251,33 @@ function alCambiarNoche() {
 const idAviso = x => [x.accion ? 'a' : 'r', x.registrado, x.sector, x.perfil, x.accion || x.hubo_helada + x.dano].join('|');
 async function cargarCampo() {
   const n = nocheActual(); if (!n) return;
-  try { recibirCampo(await (await fetch('/api/campo?noche=' + encodeURIComponent(n.clave))).json()); } catch (e) { /* se reintenta en el próximo ciclo */ }
+  try { recibirCampo(await (await fetch('/api/campo?noche=' + encodeURIComponent(n.clave), { headers: cabeceras() })).json()); } catch (e) { /* se reintenta en el próximo ciclo */ }
 }
 function recibirCampo(c) {
   if (!c || !Array.isArray(c.acciones)) return;
-  const todos = [...c.acciones, ...c.reportes], ids = todos.map(idAviso), firma = ids.join('§');
+  c.ayudas = c.ayudas || [];
+  const todos = [...c.acciones, ...c.reportes], ids = todos.map(idAviso), firma = ids.join('§') + '¶' + c.ayudas.map(a => a.registrado + a.sector).join('§');
   const recien = S.vistos ? todos.filter(x => !S.vistos.has(idAviso(x))) : [];
-  const misHechos = () => (S.datos ? JSON.stringify(hechosAqui()) : ''), antes = misHechos();
+  const mio = () => (S.datos ? JSON.stringify([hechosAqui(), ayudaAqui() || 0]) : ''), antes = mio(), teniaAyuda = !!(S.datos && ayudaAqui()), primera = S.firmaCampo === null;
   S.vistos = new Set(ids); S.campo = c;
   if (firma === S.firmaCampo) return;
   S.firmaCampo = firma;
-  const escribiendo = document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
-  /* En "Mi chacra" solo se vuelve a dibujar si cambió lo de esta chacra (la manta de la viñeta, lo pendiente del plan). */
-  if (!escribiendo && (S.vista === 'muni' || S.pestana === 'plan' || misHechos() !== antes)) pintar();
-  if (recien.length && S.vista === 'muni') { const x = recien[recien.length - 1]; aviso(`Nuevo aviso del campo · ${x.sector}: ${textoAviso(x)}`, 6000); }
+  /* En "Mi chacra" solo se vuelve a dibujar si cambió lo de esta chacra (la manta de la viñeta, lo pendiente del plan, la ayuda que viene). */
+  if (!escribiendo() && !hojaAbierta() && (S.vista === 'muni' || S.pestana === 'plan' || mio() !== antes)) pintar();
+  if (recien.length && S.vista === 'muni') { const x = recien[recien.length - 1]; aviso(`Nuevo aviso del campo · ${x.anexo || x.sector}: ${textoAviso(x)}`, 6000); }
+  if (S.vista === 'chacra' && !primera && !teniaAyuda && ayudaAqui()) aviso(`El municipio envió ayuda a ${lugar().nombre}.`, 7000);
 }
+/* La ayuda que el municipio marcó como enviada al anexo de esta chacra (la respuesta que cierra el círculo). */
+const ayudaAqui = () => { const loc = lugar().nombre; return (S.campo.ayudas || []).find(a => a.sector === loc) || null; };
 const esNuevo = x => { const a = Date.parse((S.campo.ahora || '').replace(' ', 'T')), t = Date.parse((x.registrado || '').replace(' ', 'T')); return a && t && a - t < 150000; };
+const familiasTxt = k => `${k} ${k === 1 ? 'familia' : 'familias'}`, criasTxt = k => `${k} ${k === 1 ? 'cría' : 'crías'}`;
+/* Lo que dice un reporte de daño, en corto: "3 familias · se perdió la mitad" o "2 familias · 4 crías perdidas". */
+function detalleDano(r) {
+  const f = +r.familias || 0, c = +r.crias_perdidas || 0;
+  return [f ? familiasTxt(f) : '', PERDIDA[r.perdida] ? `se perdió ${PERDIDA[r.perdida]}` : '', c ? `${criasTxt(c)} ${c === 1 ? 'perdida' : 'perdidas'}` : ''].filter(Boolean).join(' · ');
+}
 const textoAviso = x => x.accion ? (HECHO[x.accion] || 'Hecho: ' + x.texto)
-  : x.hubo_helada === 'sí' ? (x.dano !== 'ninguno' ? 'Heló y hubo daño' : 'Heló, sin daño') : 'No heló';
+  : x.hubo_helada === 'sí' ? (x.dano !== 'ninguno' ? 'Heló y hubo daño' + (detalleDano(x) ? ': ' + detalleDano(x) : '') : 'Heló, sin daño') : 'No heló';
 
 /* Las prácticas que esta chacra ya marcó: {clave: hora en que se avisó}. */
 function hechosAqui() {
@@ -192,7 +290,7 @@ function hechosAqui() {
 function lecturaHora(e, n, k) {
   const serie = S.fuente === 'gfs' ? e.serie_gfs : e.serie, ganado = esGanado() && S.fuente !== 'gfs';
   return { corta: `${n.horas[k]} · ${ganado ? 'se siente ' : ''}${num(serie[k])} °C`,
-           larga: `${n.horas[k]} · ${ganado ? 'se siente ' : ''}${num(serie[k])} °C · viento ${e.vientos[k]} km/h · humedad ${e.rhs[k]} %`, valor: serie[k] };
+           larga: `${n.horas[k]} · viento ${e.vientos[k]} km/h`, valor: serie[k] };
 }
 
 let kPintada = -1;
@@ -253,7 +351,7 @@ function usarMiUbicacion() {
     const res = ubicarEnMalla(pos.coords.latitude, pos.coords.longitude);
     if (res.fuera) return decir('Qasa todavía no cubre tu zona: solo la Cordillera Blanca.');
     await elegirPunto(res.fila, res.columna);
-    if (hojaAbierta()) { if (S.bienvenida) { S.bienvenida = false; hojaPerfil(); } else cerrarHoja(); }
+    if (hojaAbierta()) cerrarHoja();
     aviso(`Ubicación lista: ${lugar().nombre} (${miles(lugar().altura)} m).`);
   }, err => decir(err && err.code === 1 ? 'Activa el permiso de ubicación en tu navegador para usar este botón.' : 'No se pudo obtener tu ubicación. Elige tu sector de la lista.'),
   { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
@@ -264,20 +362,24 @@ function pintarCabecera() {
   const app = $('#app'), visible = pestanaVisible(); app.dataset.vista = S.vista; app.dataset.pestana = visible; app.dataset.modo = S.modo;
   document.documentElement.dataset.tema = S.vista === 'muni' ? 'claro' : 'oscuro';
   $$('#vista button').forEach(b => { const on = b.dataset.v === S.vista; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  $('#vista').classList.toggle('oculto', !MUNI.ok); const bm = $('#btnMuni'); if (bm) bm.classList.toggle('oculto', MUNI.ok);
   if (S.malla) $('#btnDatos').innerHTML = S.modo === 'caso'
     ? `${ico('calendario')}<span class="larga">Noche real · ${fechaCaso()}</span><span class="corta">${fechaCaso().replace(/ \d{4}$/, '')}</span>`
     : `${ico('senal')}<span class="larga">Hoy · en vivo</span><span class="corta">Hoy</span>`;
   /* Si falló la red, el servidor usa la última descarga guardada del GFS: se dice siempre, en las dos vistas. */
-  const copia = !!(S.datos && S.datos.gfs_copia);
-  $('#copia').classList.toggle('oculto', !copia);
+  /* Y si el servidor mostró el último pronóstico guardado mientras calcula el de ahora, también se dice. */
+  const copia = !!(S.datos && S.datos.gfs_copia), act = !copia && !!(S.datos && S.actualizando && S.datos.gfs_descargado);
+  $('#copia').classList.toggle('oculto', !copia && !act); $('#copia').classList.toggle('suave', act);
   if (copia) $('#copia').innerHTML = `${ico('alerta')}<span><b>Sin conexión con Open-Meteo.</b> Pronóstico descargado el ${esc(S.datos.gfs_descargado)}</span>`;   // la hora ya termina en punto
+  else if (act) $('#copia').innerHTML = `<i class="aro chico"></i><span>Pronóstico guardado, descargado el ${esc(S.datos.gfs_descargado)} Qasa está calculando el de ahora y lo cambiará sola.</span>`;
   if (!S.malla || !S.datos) return;
   const rr = esRancha(), s = lugar(), p = perfilActual(), f = faseActual(), e = evaluacion(), pendientes = rr ? 0 : e.plan.filter(x => !(x.clave in hechosAqui())).length;
+  /* La cabecera de la tarjeta "Mi chacra": dónde es, qué se protege y, en un rincón, el botón para cambiarlo. */
+  const que = rr ? 'Papa · rancha' : (CORTO_PERFIL[S.perfil] || p.nombre), etapa = rr ? '' : S.faseNoSe ? 'etapa más sensible' : sinParentesis(f.nombre).toLowerCase();
   $('#lugar').innerHTML = `
-    <button type="button" data-a="sector" title="Cambiar de lugar">${ico('pin')}<span><b>${esc(s.nombre)}</b><small>${esc(s.provincia)} · ${miles(s.altura)} m</small></span>${ico('abajo', 'chico')}</button>
-    <button type="button" data-a="perfil" title="Cambiar lo que proteges">${rr ? `${ico('gota')}<span><b>Rancha</b><small>de la papa</small></span>`
-      : `${ico(ICO_PERFIL[S.perfil] || 'brote')}<span><b>${esc(p.nombre)}</b><small>${esc(S.faseNoSe ? 'Etapa más sensible' : sinParentesis(f.nombre))}</small></span>`}${ico('abajo', 'chico')}</button>`;
-  $('#nav').innerHTML = PESTANAS.map(([clave, icono, nombre]) =>
+    <div class="mc-donde">${ico('pin')}<span><small>Mi chacra</small><b>${esc(s.nombre)}</b><small>${miles(s.altura)} m · ${esc(que)}${etapa ? `<span class="larga"> · ${esc(etapa)}</span>` : ''}</small></span></div>
+    <button type="button" class="pildora" data-a="cambiar-chacra" aria-label="Cambiar mi chacra"><span class="larga">Cambiar mi chacra</span><span class="corta">Cambiar</span></button>`;
+  $('#nav').innerHTML = PESTANAS.filter(x => x[0] !== 'mapa').map(([clave, icono, nombre]) =>
     `<button type="button" data-p="${clave}" class="${clave === visible ? 'on' : ''}" ${clave === visible ? 'aria-current="page"' : ''}>${ico(rr && clave === 'alerta' ? 'gota' : icono)}<span>${nombre}</span>${clave === 'plan' && pendientes ? `<em aria-label="${pendientes} por hacer">${pendientes}</em>` : ''}</button>`).join('');
 }
 
@@ -289,57 +391,74 @@ function cuentaRegresiva(e) {
   return `<span class="cuenta">${ico('reloj')} Te quedan ${min >= 60 ? Math.floor(min / 60) + ' h ' : ''}${min % 60} min</span>`;
 }
 
+/* "¿Por qué en mi chacra?" en una frase. El pronóstico global da una cifra para un cuadro de 27 km; Qasa, para la zona de 3 km.
+   La causa ("por la altura") solo se dice si el relieve la respalda: se compara la altura de la chacra con la altura media de
+   los 27 km de alrededor (9 × 9 cuadros del relieve oficial). Si no coincide, se dice solo lo que el modelo ve. */
+function alturaAlrededor(s) {
+  const M = S.malla; let suma = 0, k = 0;
+  for (let i = Math.max(0, s.fila - 4); i <= Math.min(M.filas - 1, s.fila + 4); i++)
+    for (let j = Math.max(0, s.columna - 4); j <= Math.min(M.columnas - 1, s.columna + 4); j++) { suma += M.dem[i * M.columnas + j]; k++; }
+  return suma / k;
+}
 function explicarChacra(e, s) {
-  const huaraz = S.malla.sectores.find(x => x.nombre === 'Huaraz'), difAlt = huaraz ? s.altura - huaraz.altura : 0;
-  let rel = '';
-  if (huaraz && s.nombre !== 'Huaraz') rel = Math.abs(difAlt) < 50 ? ', casi a la misma altura que Huaraz' : difAlt > 0 ? `, ${miles(difAlt)} m más alta que Huaraz` : `, ${miles(-difAlt)} m más baja que Huaraz`;
-  const difT = e.tmin - e.gfs, dirT = difT < -0.05 ? `${num(Math.abs(difT))} °C más frío` : difT > 0.05 ? `${num(Math.abs(difT))} °C más cálido` : 'casi igual';
-  const viento = esGanado() && (e.viento >= 5 || e.st < e.tmin - 0.05) ? ` Con viento de ${e.viento} km/h (U y V del modelo), la sensación térmica baja a ${num(e.st)} °C.` : '';
-  return `Tu chacra está a ${miles(s.altura)} m${rel}. El pronóstico global de 27 km dice ${num(e.gfs)} °C; Qasa a 3 km dice ${num(e.tmin)} °C (${dirT}).${viento}`;
+  const dif = e.tmin - e.gfs, alto = s.altura - alturaAlrededor(s);
+  const fin = Math.abs(dif) < 0.5 ? 'esta noche los dos dicen casi lo mismo.'
+    : dif < 0 ? (alto > 100 ? 'aquí hace más frío por la altura.' : 'aquí hace más frío que en el promedio del cuadro.')
+      : (alto < -100 ? 'aquí hace menos frío, porque tu chacra está más abajo que el promedio del cuadro.' : 'aquí hace menos frío que en el promedio del cuadro.');
+  return `El pronóstico global ve todo tu valle como un solo cuadro de 27 km. Qasa mira tu zona de 3 km: ${fin}`;
+}
+/* Dónde el pronóstico es menos seguro: el tercio de relieve más quebrado de la zona (lo marca el servidor con el relieve oficial). */
+function avisoRelieve(s) {
+  return s.quebrado ? `<p class="tipo negra">${ico('alerta')}<span><b>Aquí el pronóstico es menos seguro.</b> Tu zona tiene subidas y bajadas fuertes: en 3 km caben varias alturas. Si tu chacra está en una hondonada, puede helar más.</span></p>` : '';
 }
 
-function cifras(e) {
-  const riesgo = e.c !== 'verde', dura = riesgo && e.hr > 1 ? `hasta las ${e.fin}` : riesgo ? 'cerca de esa hora' : 'sin riesgo esta noche';
-  const c = esGanado()
-    ? [['Se siente', `${num(e.st)} °C`, `a las ${e.hmin} · aire ${num(e.tmin)} °C`], ['Viento', `${e.viento} km/h`, 'a la hora más fría'], ['Empieza', riesgo ? e.ini : '–', dura]]
-    : [['Mínima', `${num(e.tmin)} °C`, `a las ${e.hmin}`], ['Empieza', riesgo ? e.ini : '–', dura],
-       ['Horas de riesgo', String(e.hr), e.h0 ? `${e.h0} con el aire bajo 0 °C` : 'el aire no baja de 0 °C']];
-  return `<div class="cifras">${c.map(([t, v, d]) => `<div><span>${t}</span><b>${esc(v)}</b><small>${esc(d)}</small></div>`).join('')}</div>`;
-}
-
+/* Con escarcha o sin ella, dicho simple (la palabra técnica queda para el municipio). */
 function tipoHelada(e) {
   if (esGanado() || e.c === 'verde' || !e.tipo) return '';
-  /* "Seco" solo si de verdad lo está: con 75 % de humedad también puede faltar vapor para la escarcha, pero no es aire seco. */
-  const aire = e.rhf < 60 ? `El aire está seco (humedad ${e.rhf} %)` : `La humedad del aire (${e.rhf} %) no alcanza para formar escarcha`;
   return e.tipo === 'negra'
-    ? `<p class="tipo negra">${ico('viento')}<span><b>Helada negra probable.</b> ${aire}: no ${e.rhf < 60 ? 'verás escarcha' : 'la verás'}, pero suele dañar más.</span></p>`
-    : `<p class="tipo blanca">${ico('copo')}<span><b>Helada blanca probable.</b> El aire está húmedo (humedad ${e.rhf} %): verás escarcha sobre las hojas.</span></p>`;
+    ? `<p class="tipo negra">${ico('viento')}<span>${e.rhf < 60 ? 'El aire está seco: no verás escarcha' : 'No verás escarcha'}, pero la helada igual quema tus plantas.</span></p>`
+    : `<p class="tipo blanca">${ico('copo')}<span>Verás escarcha blanca sobre las hojas.</span></p>`;
 }
 
-function tendencia(e, n) {
-  if (!e.tend || e.tend.length < 2) return '';
-  return `<div class="otras-noches"><div class="bloque-cab"><h2>Otras noches</h2></div><div class="tendencia" role="group" aria-label="Otras noches">${e.tend.map(t => {
-    const k = S.datos.noches.findIndex(x => x.clave === t.k), actual = t.k === n.clave;
-    const cuerpo = `<span>${esc(t.n)}</span><b class="${t.c}">${ico(ICO_COLOR[t.c])}${num(t.v)} °C</b>`;
-    return k >= 0 && !actual ? `<button type="button" data-noche="${k}">${cuerpo}</button>` : `<div class="${actual ? 'actual' : ''}">${cuerpo}</div>`;
-  }).join('')}</div></div>`;
+/* Las fichas de la tarjeta: las PRÓXIMAS 3 noches (día, color y mínima), nunca la anterior. Tocar una la abre;
+   desde otra noche, la primera ficha vuelve a esta noche. */
+function tiraNoches(e, n) {
+  const sig = (e.tend || []).filter(t => t.k > n.clave).slice(0, 3), hoy = S.datos.noches.findIndex(x => x.relativa === 0);
+  const volver = n.relativa > 0 && hoy >= 0 ? `<button type="button" class="volver" data-noche="${hoy}">${ico('izq')}<span>Esta noche</span></button>` : '';
+  if (!sig.length && !volver) return '';
+  return `<div class="proximas" role="group" aria-label="Próximas noches"><span class="proximas-t">Próximas noches</span>${volver}${sig.map(t => {
+    const k = S.datos.noches.findIndex(x => x.clave === t.k), cuerpo = `<span>${esc(t.n)}</span><b class="${t.c}">${ico(ICO_COLOR[t.c])}${num(t.v)} °C</b>`;
+    return k >= 0 ? `<button type="button" data-noche="${k}" aria-label="${esc(t.n)}: ${NOMBRE_COLOR[t.c].toLowerCase()}, ${num(t.v)} °C">${cuerpo}</button>` : `<div aria-label="${esc(t.n)}: ${NOMBRE_COLOR[t.c].toLowerCase()}, ${num(t.v)} °C">${cuerpo}</div>`;
+  }).join('')}</div>`;
+}
+
+/* La papa tiene dos riesgos sobre el mismo modelo: la helada (época seca) y la rancha (época de lluvias). Se cambia aquí,
+   y cada uno lleva el color de su semáforo en cuanto se conoce. */
+function selectorRiesgo() {
+  if (S.perfil !== 'papa') return '';
+  const e = evaluacion(), r = ranchaEv(), rr = esRancha(), luz = c => (c ? `<em class="luz" title="${NOMBRE_COLOR[c]}"><i class="punto ${c}"></i></em>` : '');
+  return `<div class="segmento riesgos" role="group" aria-label="Qué riesgo quieres ver">
+    <button type="button" data-riesgo="helada" class="${rr ? '' : 'on'}" aria-pressed="${!rr}">${ico('copo')}<span>Helada</span>${luz(e && e.c)}</button>
+    <button type="button" data-riesgo="rancha" class="${rr ? 'on' : ''}" aria-pressed="${rr}">${ico('gota')}<span>Rancha</span>${luz(r && r.c)}</button>
+  </div>`;
 }
 
 /* La respuesta de la primera pantalla: qué pasa y cuándo ("HELADA esta noche"), qué hacer y antes de qué hora. */
 const quePasa = e => e.titulo.replace(/ (en tu chacra|para tus crías)$/, '');
 const cuandoCorto = n => (n.relativa === null || n.relativa === undefined ? 'el ' + n.corta : n.nombre.toLowerCase());
 
-/* Lo que hay detrás de "Ver detalle": cifras, tipo de helada, hora por hora, 3 km frente a 27 km y otras noches. */
+/* Lo que hay detrás de "Ver más", sin repetir la mínima ni la hora de la tarjeta: el nivel de riesgo en palabras, con o sin
+   escarcha, la noche hora por hora, UNA tarjeta "¿Por qué en mi chacra?" (3 km frente a 27 km) y lo que se protege. */
 function detalleAlerta(e, n) {
-  const p = perfilActual(), f = faseActual(), ganado = esGanado(), k = horaK(), l = lecturaHora(e, n, k);
+  const p = perfilActual(), f = faseActual(), ganado = esGanado(), k = horaK(), l = lecturaHora(e, n, k), s = lugar();
   const nota = ganado
-    ? `Para las crías se usa la sensación térmica (temperatura y viento del modelo). Avisamos desde ${num(e.umbral, 0)} °C.`
+    ? `Para las crías cuenta el frío con el viento. Avisamos desde ${num(e.umbral, 0)} °C.`
     : `Tu ${p.nombre.toLowerCase()} (${sinParentesis(f.nombre).toLowerCase()}) se daña desde ${num(e.critico, 0)} °C. Avisamos desde ${num(e.umbral, 0)} °C porque la hoja se enfría más que el aire.`;
   return `<div id="detalle" class="detalle">
-    <p class="detalle-riesgo"><span class="chip ${e.c}">${ico(ICO_COLOR[e.c])}Riesgo ${nivelRiesgo(e).toLowerCase()} · ${e.p} %</span><span>${esc(e.titulo)}</span></p>
-    ${cifras(e)}${tipoHelada(e)}
+    <p class="detalle-riesgo"><span class="chip ${e.c}">${ico(ICO_COLOR[e.c])}Riesgo ${nivelRiesgo(e).toLowerCase()}</span></p>
+    ${tipoHelada(e)}
     <div class="bloque">
-      <div class="bloque-cab"><h2>${esc(n.nombre)}, hora por hora</h2><span id="lectura">${esc(l.larga)}</span></div>
+      <div class="bloque-cab"><h2>Hora por hora</h2><span id="lectura">${esc(l.larga)}</span></div>
       <div id="grafico" tabindex="0" role="slider" aria-label="Hora de la noche. Usa las flechas izquierda y derecha." aria-valuemin="0" aria-valuemax="${n.horas.length - 1}" aria-valuenow="${k}">${A.grafico({ e, horas: n.horas, k, fuente: S.fuente, conGlobal: !ganado })}</div>
       <div class="controles-hora">
         <button type="button" class="boton" data-a="hora-" aria-label="Hora anterior">${ico('izq')}<span>Antes</span></button>
@@ -349,47 +468,67 @@ function detalleAlerta(e, n) {
       ${ganado ? '' : `<p class="leyenda-g"><i class="l-principal"></i>${S.fuente === 'gfs' ? 'Global · 27 km' : 'Qasa · 3 km'} <i class="l-secundaria"></i>${S.fuente === 'gfs' ? 'Qasa · 3 km' : 'Global · 27 km'}</p>`}
       <p class="nota">${esc(nota)}</p>
     </div>
-    <div class="bloque">
-      <div class="bloque-cab"><h2>3 km frente a 27 km</h2><span>mínima del aire</span></div>
+    <div class="bloque porque" id="porque">
+      <div class="bloque-cab"><h2>¿Por qué en mi chacra?</h2></div>
       <div class="comparar">
-        <div><b>${num(e.gfs)} °C</b><span>Pronóstico global · celdas de 27 km</span></div>
-        <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · celdas de 3 km</span></div>
+        <div><b>${num(e.gfs)} °C</b><span>Pronóstico global · un cuadro de 27 km</span></div>
+        <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · tu zona de 3 km</span></div>
       </div>
-      <button type="button" class="boton" data-a="porque">${ico('ayuda')}<span>¿Por qué en mi chacra?</span></button>
+      <p>${esc(explicarChacra(e, s))}</p>
+      ${avisoRelieve(s)}
+      <button type="button" class="boton" data-a="comparar-mapa">${ico('mapa')}<span>Verlo en el mapa</span></button>
     </div>
-    ${tendencia(e, n)}
+    <div class="bloque">
+      <div class="bloque-cab"><h2>Lo que proteges</h2><span>${esc(p.nombre)} · ${esc(S.faseNoSe ? 'etapa más sensible' : sinParentesis(f.nombre).toLowerCase())}</span></div>
+      <button type="button" class="boton" data-a="perfil">${ico('plan')}<span>${ganado ? 'Cambiar la edad' : 'Cambiar la etapa'}</span></button>
+    </div>
   </div>`;
 }
+
+/* Español o quechua, a la vista y con nieve: cambia el texto de la tarjeta, lo que se escucha y lo que se avisa. */
+const selectorIdioma = () => `<div class="nieve" role="group" aria-label="Idioma del aviso"><i class="nieve-copos" aria-hidden="true"></i>
+    <span class="nieve-t">${ico('idioma')}</span>
+    <button type="button" data-idioma="es" class="${S.idioma === 'es' ? 'on' : ''}" aria-pressed="${S.idioma === 'es'}">Español</button>
+    <button type="button" data-idioma="qu" class="${S.idioma === 'qu' ? 'on' : ''}" aria-pressed="${S.idioma === 'qu'}">Quechua</button>
+  </div>`;
+/* La plantilla fija en quechua, sin el símbolo ni el encabezado "QASA · sector:" (la tarjeta ya dice dónde es). */
+const enQuechua = e => ((e.msg && e.msg.qu) || '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').replace(/^\s*QASA · [^:]+:\s*/, '').trim().replace(/^./, c => c.toUpperCase());
 
 function pantallaAlerta(e, n) {
   const p = perfilActual(), ganado = esGanado(), hechos = hechosAqui(), riesgo = e.c !== 'verde';
   const faltan = e.plan.filter(x => !(x.clave in hechos)).length, total = e.plan.length, listo = total > 0 && !faltan;
   const todoVerde = S.modo === 'vivo' && n.ev[claveEv()].every(x => x.c === 'verde');
   /* Las horas ya terminan en punto ("6 a. m."), así que la frase no lleva otro al final. */
-  const dato = ganado ? `Se siente ${num(e.st)} °C a las ${e.hmin}, con viento de ${e.viento} km/h.`
-    : `Mínima ${num(e.tmin)} °C a las ${e.hmin}${riesgo ? ` Riesgo desde las ${e.ini}` : ''}`;
+  /* La mínima, su hora y "Riesgo desde las…" se dicen aquí y en ningún otro lugar de la pantalla. */
+  const dato = (ganado ? `Se siente ${num(e.st)} °C a las ${e.hmin}, con viento de ${e.viento} km/h.` : `Mínima ${num(e.tmin)} °C a las ${e.hmin}`)
+    + (riesgo ? ` Riesgo desde las ${e.ini}` : '');
+  const ayuda = ayudaAqui();
   const hecho = !total ? `${ico('ok')}<span>Nada por hacer</span>`
     : listo ? `${ico('check')}<span>Hecho</span><small>${esc(Object.values(hechos).sort().pop() || '')}</small>`
     : `${ico('check')}<span>Ya lo hice</span>${faltan < total ? `<small>${faltan === 1 ? 'falta 1' : 'faltan ' + faltan} de ${total}</small>` : ''}`;
   return `<section class="pantalla alerta">
+    ${ayuda ? `<button type="button" class="sugerencia llego" data-p="plan">${ico('caja')}<span><b>El municipio envió ayuda a ${esc(lugar().nombre)}</b>${ayuda.ayuda ? ': ' + esc(ayuda.ayuda) : ''} · ${esc(horaDeRegistro(ayuda.registrado))}</span>${ico('der')}</button>` : ''}
+    ${selectorRiesgo()}
     <div class="respuesta ${e.c}">
       <div class="resp-txt">
         <p class="resp-que">${ico(ICO_COLOR[e.c])}<span><b>${esc(quePasa(e))}</b> ${esc(cuandoCorto(n))}</span></p>
         <h1>${esc(e.orden)}</h1>
-        <p class="resp-dato">${esc(dato)}</p>
+        ${S.idioma === 'qu' && enQuechua(e) ? `<p class="resp-qu" lang="qu">${esc(enQuechua(e))}</p>${S.malla.quechua_revisado ? '' : '<small class="resp-borrador">Quechua ancashino · borrador por revisar</small>'}` : `<p class="resp-dato">${esc(dato)}</p>`}
         ${cuentaRegresiva(e)}
       </div>
       ${A.vineta({ perfil: S.perfil, tipo: p.tipo, color: e.c, assets: S.malla.assets || [], cubierto: 'cobertura' in hechos || 'cobertizo' in hechos, listo })}
     </div>
+    ${selectorIdioma()}
+    ${tiraNoches(e, n)}
     <div class="tres" role="group" aria-label="Qué quieres hacer">
       <button type="button" class="grande ${listo ? 'listo' : 'primario'}" data-a="hecho-todo" ${total ? `aria-pressed="${listo}"` : 'disabled'}>${hecho}</button>
       <button type="button" class="grande" data-a="voz">${ico('altavoz')}<span>Escuchar</span></button>
       <button type="button" class="grande" data-p="avisar">${ico('megafono')}<span>Avisar</span></button>
     </div>
-    <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ocultar detalle' : 'Ver detalle'}</span></button>
+    <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ver menos' : 'Ver más'}</span></button>
     ${S.detalle ? detalleAlerta(e, n) : ''}
     ${S.modo === 'vivo' ? `<p class="nota-limite">${ico('info')}<span>Modelo entrenado con datos de febrero a junio de 2024: en esta época del año tómalo con margen.</span></p>` : ''}
-    ${S.modo === 'vivo' && !riesgo && !ganado ? `<button type="button" class="sugerencia" data-perfil="rancha">${ico('gota')}<span>En época de lluvias casi no hiela, pero la humedad trae la rancha. Mira el riesgo de tu papa.</span>${ico('der')}</button>` : ''}
+    ${S.modo === 'vivo' && !riesgo && S.perfil === 'papa' ? `<button type="button" class="sugerencia" data-riesgo="rancha">${ico('gota')}<span>En época de lluvias casi no hiela, pero la humedad trae la rancha. Mira el riesgo de tu papa.</span>${ico('der')}</button>` : ''}
     ${todoVerde ? `<button type="button" class="sugerencia" data-a="caso">${ico('calendario')}<span>Hoy no hiela en la zona. Mira una noche real de helada (${fechaCaso()}).</span>${ico('der')}</button>` : ''}
   </section>`;
 }
@@ -405,37 +544,129 @@ function pantallaPlan(e, n) {
     </li>`;
   }).join('');
   const total = e.plan.length, listos = e.plan.filter(x => x.clave in hechos).length;
-  const estadoRep = ult
-    ? `<p class="rep-ok">${ico('ok')}<span>Guardado para <b>${esc(loc)}</b>: ${textoAviso(ult).toLowerCase()}. Ya aparece en Municipio.</span></p>`
-    : '<p class="nota">Tu respuesta le llega al municipio y servirá para ajustar el margen de la alerta. El modelo no se reentrena con ella.</p>';
+  const ayuda = ayudaAqui();
+  const estadoRep = (ult
+    ? `<p class="rep-ok">${ico('ok')}<span>Enviado al municipio desde <b>${esc(loc)}</b>: ${esc(textoAviso(ult).toLowerCase())}.</span></p>`
+    : '<p class="nota">Tu respuesta le llega al municipio. El modelo no se reentrena con ella.</p>')
+    + (ayuda ? `<p class="rep-ok llego">${ico('caja')}<span><b>El municipio envió ayuda a ${esc(loc)}</b>${ayuda.ayuda ? ': ' + esc(ayuda.ayuda) : ''} · ${esc(horaDeRegistro(ayuda.registrado))}</span></p>`
+      : ult && ult.dano !== 'ninguno' ? `<p class="nota">${ico('reloj', 'chico')} Cuando el municipio despache la ayuda, lo verás aquí.</p>` : '');
   return `<section class="pantalla plan">
     <div class="plan-cab ${e.c}">${ico(ICO_COLOR[e.c])}<div><b>${esc(e.titulo)}</b><span>${esc(e.orden)}</span></div></div>
     ${total ? `<div class="bloque-cab"><h2>Tu plan para ${esc((/^noche/i.test(n.nombre) ? 'la ' : '') + n.nombre.toLowerCase())}</h2><span>${listos} de ${total} hechos</span></div>
       <ol class="pasos">${pasos}</ol>
-      <p class="nota">Cada “Ya lo hice” le llega al municipio con su hora, para que sepa qué chacras ya están protegidas.</p>`
+`
       : `<div class="vacio">${ico('ok')}<p><b>Hoy no hace falta proteger.</b> Vuelve a mirar mañana a las 6 p. m.</p></div>`}
-    <details class="bloque" ${Q.get('abrir') === 'costo' ? 'open' : ''}>
-      <summary>${ico('moneda')}<span>¿Me conviene proteger?</span>${ico('abajo', 'chico')}</summary>
-      <div class="cuentas">
-        <label>Proteger me cuesta<span>S/ <input type="number" id="costo" inputmode="numeric" min="0" step="10" value="${S.costo}"></span></label>
-        <label>Si se daña, pierdo<span>S/ <input type="number" id="perdida" inputmode="numeric" min="0" step="50" value="${S.perdida}"></span></label>
-      </div>
-      <p id="conviene" class="conviene"></p>
-    </details>
     <div class="bloque">
-      <div class="bloque-cab"><h2>A la mañana siguiente: ¿heló?</h2></div>
+      <div class="bloque-cab"><h2>A la mañana siguiente: ¿hubo helada?</h2></div>
       <div class="reporte">
-        <button type="button" class="boton" data-rep="sí|fuerte">${ico('copo')}<span>Sí heló y hubo daño</span></button>
-        <button type="button" class="boton" data-rep="sí|ninguno">${ico('viento')}<span>Sí heló, sin daño</span></button>
+        <button type="button" class="boton" data-a="rep-dano">${ico('copo')}<span>Sí, y hubo daño</span>${ico('der', 'chico')}</button>
+        <button type="button" class="boton" data-rep="sí|ninguno">${ico('viento')}<span>Sí, sin daño</span></button>
         <button type="button" class="boton" data-rep="no|ninguno">${ico('ok')}<span>No heló</span></button>
       </div>
       ${estadoRep}
     </div>
     ${registrosAqui().length ? `<div class="bloque constancia">
-      <div class="bloque-cab"><h2>Tu constancia de helada</h2></div>
-      <p class="nota">Una hoja en PDF con la fecha, tu sector, lo que predijo el modelo (mínima, hora y horas bajo 0&nbsp;°C) y lo que avisaste, con su hora. Te sirve de respaldo para pedir ayuda al municipio o para un reclamo al Seguro Agrícola Catastrófico. No es un certificado oficial.</p>
+      <div class="bloque-cab"><h2>Tu constancia de helada</h2><span>PDF · no es un certificado oficial</span></div>
+      <p class="nota">Lo que predijo el modelo y lo que avisaste, con su hora. Sirve de respaldo para pedir ayuda o reclamar al Seguro Agrícola Catastrófico.</p>
       <button type="button" class="boton primario" data-a="constancia">${ico('descargar')}<span>Descargar constancia</span></button>
     </div>` : ''}
+  </section>`;
+}
+
+/* ------------------------------------------------------------------ reporte de daño (sin cuenta y sin DNI) */
+/* "Sí, y hubo daño" abre esta hoja: anexo o caserío (de la lista), familias afectadas y qué se perdió. El teléfono es opcional
+   y solo se guarda si se marca "acepto que el municipio me contacte". Casi todo son botones. */
+const REP = { anexo: '', familias: 1, perdida: '', crias: 1, tel: '', acepta: false };
+function anexosCerca() {
+  const s = lugar(), ss = S.malla.sectores;
+  return ss.map(x => ({ nombre: x.nombre, d: Math.hypot(x.fila - s.fila, x.columna - s.columna) + (x.provincia === s.provincia ? 0 : 1000) })).sort((a, b) => a.d - b.d).slice(0, 6).map(x => x.nombre);
+}
+function abrirReporte() {
+  const cerca = anexosCerca();
+  Object.assign(REP, { anexo: cerca.includes(lugar().nombre) ? lugar().nombre : cerca[0], familias: 1, perdida: '', crias: 1, tel: '', acepta: false });
+  hojaReporte();
+}
+function hojaReporte() {
+  const ganado = esGanado(), paso = (campo, v, min) => `<div class="pasito" role="group">
+      <button type="button" class="redondo" data-rmas="${campo}|-1" aria-label="Menos" ${v <= min ? 'disabled' : ''}>${ico('menos')}</button><b aria-live="polite">${v}</b>
+      <button type="button" class="redondo" data-rmas="${campo}|1" aria-label="Más">${ico('mas')}</button>
+      ${[5, 10, 20].map(k => `<button type="button" class="boton chico" data-rmas="${campo}|=${k}">${k}</button>`).join('')}</div>`;
+  abrirHoja(`${cabHoja('¿Qué daño hubo?')}
+    <div class="grupo">¿En qué anexo o caserío?</div>
+    <div class="opciones">${anexosCerca().map(a => `<button type="button" data-ranexo="${esc(a)}" class="${a === REP.anexo ? 'on' : ''}"><span>${esc(a)}</span></button>`).join('')}</div>
+    <div class="grupo">¿Cuántas familias afectadas?</div>
+    ${paso('familias', REP.familias, 1)}
+    ${ganado ? `<div class="grupo">¿Cuántas crías se perdieron?</div>${paso('crias', REP.crias, 0)}`
+      : `<div class="grupo">¿Cuánto se perdió de ${esc(perfilActual().nombre.toLowerCase())}?</div>
+    <div class="opciones tres-op">${Object.entries(PERDIDA).map(([k, t]) => `<button type="button" data-rperdida="${k}" class="${k === REP.perdida ? 'on' : ''}"><span>${t[0].toUpperCase() + t.slice(1)}</span></button>`).join('')}</div>`}
+    <div class="grupo">Teléfono (opcional)</div>
+    <label class="buscador">${ico('telefono')}<input type="tel" id="rTel" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Tu celular, si quieres" value="${esc(REP.tel)}"></label>
+    <label class="casilla"><input type="checkbox" id="rAcepta" ${REP.acepta ? 'checked' : ''}><span>Acepto que el municipio me contacte</span></label>
+    <p class="nota">Sin DNI ni cuenta. Tu número solo lo ve el municipio.</p>
+    <p id="rError" class="nota error oculto" role="alert"></p>
+    <div class="fila-botones"><button type="button" class="boton primario" data-a="rep-enviar">${ico('enviar')}<span>Enviar al municipio</span></button></div>`);
+}
+function leerReporte() { const t = $('#rTel'), a = $('#rAcepta'); if (t) REP.tel = t.value.replace(/\D/g, ''); if (a) REP.acepta = a.checked; }
+async function enviarReporte(b) {
+  leerReporte();
+  const ganado = esGanado(), decir = t => { const e = $('#rError'); e.textContent = t; e.classList.remove('oculto'); };
+  if (!ganado && !REP.perdida) return decir('Toca cuánto se perdió: poco, la mitad o casi todo.');
+  if (REP.tel && REP.tel.length < 6) return decir('Revisa el teléfono o déjalo vacío.');
+  if (REP.tel && !REP.acepta) return decir('Marca la casilla para que el municipio pueda llamarte, o borra el número.');
+  b.disabled = true;
+  try {
+    await enviar('/api/reporte', { hubo: 'sí', dano: ganado ? (REP.crias > 0 ? 'fuerte' : 'leve') : (REP.perdida === 'poco' ? 'leve' : 'fuerte'), anexo: REP.anexo,
+      familias: REP.familias, perdida: ganado ? '' : REP.perdida, crias: ganado ? REP.crias : '', telefono: REP.acepta ? REP.tel : '', acepta: REP.acepta && !!REP.tel });
+    cerrarHoja(); await cargarCampo(); pintar(); aviso('Enviado. El municipio ya lo ve.');
+  } catch (e) { b.disabled = false; decir('No se pudo enviar. Inténtalo otra vez.'); }
+}
+
+/* ------------------------------------------------------------------ esta semana en tu chacra (no solo heladas) */
+/* Las mismas 4 variables del modelo para lo de todos los días. Lo arma /api/tiempo para la zona de 3 km de la chacra:
+   cinco fichas (chuño, fumigar, quemar, hielo en la carretera, pastear) con su respuesta y su hora, la más relevante
+   primero y abierta, y debajo el clima del día. Los umbrales y sus fuentes están en app/datos/usos_umbrales.json;
+   la ficha sin fuente citable dice "Guía orientativa". */
+const claveClima = () => { const s = lugar(); return [S.modo, s.fila, s.columna, S.perfil].join('|'); };
+async function cargarClima() {
+  const k = claveClima(), s = lugar(); if (S.clima[k]) return;
+  S.clima[k] = { cargando: true };
+  try {
+    const r = await fetch(`/api/tiempo?modo=${S.modo}${S.datos.fecha ? '&fecha=' + S.datos.fecha : ''}&fila=${s.fila}&columna=${s.columna}&perfil=${S.perfil}`), d = await leerJSON(r);
+    if (!r.ok || d.error) throw new Error(d.error || 'sin respuesta');
+    S.clima[k] = d;
+  } catch (e) { S.clima[k] = { error: true }; }
+  if (S.vista === 'chacra' && S.pestana === 'clima' && claveClima() === k && !hojaAbierta()) pintar();
+}
+const aireTxt = d => (d.rhmin < 40 ? ['Seco', `más seco a las ${d.hseco}`] : d.rhmin >= 70 ? ['Húmedo', 'todo el día'] : ['Normal', 'ni seco ni húmedo']);
+function fichaSemana(f, abierta) {
+  if (!abierta) return `<button type="button" class="sem-f ${f.c}" data-ficha="${f.id}" aria-expanded="false">${ico(f.icono)}<span>${esc(f.pregunta)}</span><b>${esc(f.respuesta)}</b>${ico('abajo', 'chico')}</button>`;
+  return `<article class="sem-f abierta ${f.c}">
+    <p class="sem-q">${ico(f.icono)}<span>${esc(f.pregunta)}</span></p>
+    <b class="sem-r">${esc(f.respuesta)}</b>
+    <p class="sem-h">${ico('reloj')}<span>${esc(f.hora)}</span></p>
+    <p class="sem-d">${esc(f.detalle)}</p>
+    <small class="sem-g">${f.guia ? 'Guía orientativa' : esc(f.fuente)}</small>
+  </article>`;
+}
+function pantallaClima(e) {
+  const c = S.clima[claveClima()], s = lugar();
+  if (!c || c.cargando) return `<section class="pantalla clima"><div class="vacio"><i class="aro chico"></i><p>Leyendo la semana de <b>${esc(s.nombre)}</b>…</p></div></section>`;
+  if (c.error || !c.dias.length) return `<section class="pantalla clima"><div class="vacio">${ico('alerta')}<p>No se pudo leer el clima.</p></div><button type="button" class="boton" data-a="clima-otra">Intentar otra vez</button></section>`;
+  const i = limita(S.dia, 0, c.dias.length - 1), d = c.dias[i], noche = (e.tend || []).find(t => t.k === d.k), frio = noche ? noche.v : d.tmin, aire = aireTxt(d);
+  const fs = d.fichas || [], abierta = fs.find(f => f.id === S.ficha) || fs[0];
+  const ficha = (icono, t, v, det, clase = '') => `<div class="clima-f ${clase}">${ico(icono)}<span>${t}</span><b>${v}</b><small>${det}</small></div>`;
+  return `<section class="pantalla clima">
+    <div class="bloque-cab"><h2>Esta semana en tu chacra</h2><span>${esc(s.nombre)}</span></div>
+    <div class="segmento dias" role="group" aria-label="Qué día">${c.dias.map((x, k) => `<button type="button" data-dia="${k}" class="${k === i ? 'on' : ''}" aria-pressed="${k === i}">${esc(x.n)}</button>`).join('')}</div>
+    <div class="sem">${fs.map(f => fichaSemana(f, f === abierta)).join('')}</div>
+    <div class="bloque-cab"><h2>El clima del día</h2><span>tu zona de 3 km</span></div>
+    <div class="clima-fichas">
+      ${ficha('sol', 'De día', `${num(d.tmax, 0)} °C`, `lo más caliente, a las ${esc(d.hmax)}`)}
+      ${frio === undefined ? '' : ficha(noche && noche.c !== 'verde' ? 'copo' : 'luna', 'De noche', `${num(frio, 0)} °C`, noche && noche.c !== 'verde' ? 'riesgo de helada' : `lo más frío${d.hmin ? ', a las ' + esc(d.hmin) : ''}`, noche ? noche.c : '')}
+      ${ficha('viento', 'Viento', `${d.viento} km/h`, `más fuerte a las ${esc(d.hviento)}, viene del ${esc(d.de)}`)}
+      ${ficha('gota', 'Aire', aire[0], esc(aire[1]))}
+    </div>
+    <p class="nota-limite">${ico('info')}<span>Todo sale del mismo pronóstico de Qasa. El viento es lo que más le cuesta al modelo: úsalo como guía.${s.quebrado ? ' Y tu zona tiene subidas y bajadas fuertes: ahí falla más.' : ''}</span></p>
   </section>`;
 }
 
@@ -449,7 +680,7 @@ function botonFumigue(clase, largo) {
   return `<button type="button" class="${clase} ${hoy ? 'listo' : 'primario'}" data-a="fumigue" aria-pressed="${hoy}">${ico('check')}<span>${hoy ? (largo ? 'Fumigaste hoy' : 'Hecho') : (largo ? 'Ya fumigué hoy' : 'Ya fumigué')}</span>${hoy && !largo ? '<small>fumigaste hoy</small>' : ''}</button>`;
 }
 
-/* Lo que hay detrás de "Ver detalle": lo acumulado, la humedad de 72 horas, el día por día y de dónde sale la regla. */
+/* Lo que hay detrás de "Ver más": lo acumulado, la humedad de 72 horas, el día por día y de dónde sale la regla. */
 function ranchaDetalle(e, d, c) {
   const R = S.malla.rancha, f = diasFumigo(), iu = { S: 2, MS: 3, MR: 4 }[S.rRes], tope = Math.max(e.umbral * 1.35, e.final * 1.08, 1), pct = v => (100 * Math.min(v, tope) / tope).toFixed(1);
   const altas = c.rh.filter(v => v >= R.hr).length;
@@ -494,6 +725,7 @@ function ranchaDetalle(e, d, c) {
 
 function ranchaAlerta(e, d, c) {
   return `<section class="pantalla alerta rancha">
+    ${selectorRiesgo()}
     <div class="respuesta ${e.c}">
       <div class="resp-txt">
         <p class="resp-que">${ico(ICO_RANCHA[e.c])}<span><b>${esc(e.titulo)}</b>${d.hasta ? ` hasta el ${esc(d.hasta)}` : ''}</span></p>
@@ -507,7 +739,7 @@ function ranchaAlerta(e, d, c) {
       <button type="button" class="grande" data-a="voz">${ico('altavoz')}<span>Escuchar</span></button>
       <button type="button" class="grande" data-p="avisar">${ico('megafono')}<span>Avisar</span></button>
     </div>
-    <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ocultar detalle' : 'Ver detalle'}</span></button>
+    <button type="button" class="boton ver-detalle" data-a="detalle" aria-expanded="${S.detalle}" aria-controls="detalle">${ico('abajo')}<span>${S.detalle ? 'Ver menos' : 'Ver más'}</span></button>
     ${S.detalle ? ranchaDetalle(e, d, c) : ''}
     ${d.gfs_copia ? `<p class="nota-limite">${ico('alerta')}<span>Sin conexión con Open-Meteo: la rancha se calculó con el pronóstico descargado el ${esc(d.gfs_descargado)}</span></p>` : ''}
     <p class="nota-limite">${ico('info')}<span>${esc(avisoRancha())}</span></p>
@@ -534,10 +766,12 @@ function ranchaPlan(e) {
 
 function pantallaRancha(pestana) {
   const d = ranchaDatos(), c = ranchaCelda(), error = S.ranchaError[S.modo];
-  if (error) return `<section class="pantalla alerta rancha"><div class="vacio">${ico('alerta')}<p><b>No se pudo calcular la rancha.</b> ${esc(error)}</p></div>
+  const sel = pestana === 'alerta' ? selectorRiesgo() : '';
+  if (error) return `<section class="pantalla alerta rancha">${sel}<div class="vacio">${ico('alerta')}<p><b>No se pudo calcular la rancha.</b> ${esc(error)}</p></div>
     <button type="button" class="boton primario" data-a="rancha-reintentar">${ico('senal')}<span>Intentar otra vez</span></button></section>`;
-  if (!d || !c) return `<section class="pantalla alerta rancha"><div class="espera" role="status"><div class="aro"></div><p><b>Calculando la rancha de tu chacra…</b></p>
-    <p class="nota">Qasa pasa el modelo por los últimos 7 días y los próximos 3, de hora en hora. La primera vez tarda cerca de dos minutos; después queda guardado.</p></div></section>`;
+  if (!d || !c) return `<section class="pantalla alerta rancha">${sel}<div class="espera" role="status"><div class="aro"></div><p><b>Calculando la rancha de tu chacra…</b></p>
+    <p class="nota">Qasa pasa el modelo por los últimos 7 días y los próximos 3, de hora en hora. La primera vez tarda entre dos y tres minutos; después queda guardado.</p>
+    <p id="ranchaAvance" class="nota"></p></div></section>`;
   const e = c.ev[claveRancha()];
   return pestana === 'plan' ? ranchaPlan(e) : pestana === 'avisar' ? pantallaAvisar({ sms: { es: e.sms }, msg: { es: e.msg }, voz: e.voz }, true) : ranchaAlerta(e, d, c);
 }
@@ -576,9 +810,7 @@ function pantallaAvisar(e, soloEs = false) {
     <div class="bloque-cab"><h2>Avisa a quien no tiene esta app</h2></div>
     <div class="fila-opciones">
       <div class="segmento" role="tablist" aria-label="Canal">${canales.map(([c, i, t]) => `<button type="button" data-canal="${c}" class="${c === S.canal ? 'on' : ''}" role="tab" aria-selected="${c === S.canal}">${ico(i)}<span>${t}</span></button>`).join('')}</div>
-      ${soloEs ? '' : `<div class="segmento" role="group" aria-label="Idioma">
-        <button type="button" data-idioma="es" class="${S.idioma === 'es' ? 'on' : ''}">Español</button><button type="button" data-idioma="qu" class="${S.idioma === 'qu' ? 'on' : ''}">Quechua</button>
-      </div>`}
+      ${soloEs ? '' : selectorIdioma()}
     </div>
     ${cuerpo}
     ${soloEs ? `<p class="nota-limite">${ico('info')}<span>El aviso de rancha solo está en español: su traducción al quechua espera la revisión de un hablante.</span></p>` : ''}
@@ -589,22 +821,10 @@ function pantallaAvisar(e, soloEs = false) {
 function pintarChacra() {
   const n = nocheActual(), e = evaluacion();
   const pestana = pestanaVisible();
-  $('#panel').innerHTML = pestana === 'mapa' ? '' : esRancha() ? pantallaRancha(pestana) : pestana === 'plan' ? pantallaPlan(e, n) : pestana === 'avisar' ? pantallaAvisar(e) : pantallaAlerta(e, n);
+  if (pestana === 'clima') cargarClima();
+  $('#panel').innerHTML = pestana === 'mapa' ? '' : pestana === 'clima' ? pantallaClima(e) : esRancha() ? pantallaRancha(pestana) : pestana === 'plan' ? pantallaPlan(e, n) : pestana === 'avisar' ? pantallaAvisar(e) : pantallaAlerta(e, n);
   $('#lateral').innerHTML = '';
-  enlazarGrafico(); pintarBotonPlay(); conviene();
-}
-
-/* Regla de costo y pérdida: conviene proteger cuando el riesgo supera costo / pérdida. */
-function conviene() {
-  const c = $('#conviene'), e = evaluacion(); if (!c || !e) return;
-  const C = Math.max(0, S.costo), L = Math.max(0, S.perdida), p = limita(e.p, 0, 99) / 100, espera = Math.round(p * L);
-  if (!L) { c.textContent = 'Escribe cuánto perderías si la helada daña lo que cuidas.'; return; }
-  const desde = Math.min(99, Math.ceil(100 * C / L)), calma = e.c === 'verde';
-  const cuenta = `Con riesgo ${nivelRiesgo(e).toLowerCase()}, no proteger te cuesta en promedio S/ ${miles(espera)} y proteger, S/ ${miles(C)}.`;
-  c.innerHTML = (espera > C
-    ? (calma ? `<b>Con tus números, igual conviene.</b> El riesgo es bajo, pero perderías mucho. ${cuenta}` : `<b>Sí te conviene.</b> ${cuenta}`)
-    : (calma ? `<b>Hoy no hace falta.</b> ${cuenta}` : `<b>Proteger todo te sale caro.</b> ${cuenta} Protege primero lo más valioso.`))
-    + ` <span>Con tus números, conviene proteger desde riesgo ${nivelPorPct(desde).toLowerCase()}.</span>`;
+  enlazarGrafico(); pintarBotonPlay();
 }
 
 /* Arrastrar sobre el gráfico cambia la hora. Los botones "Antes" y "Después" hacen lo mismo. */
@@ -668,7 +888,7 @@ const sectoresTxt = k => `${k} ${k === 1 ? 'sector' : 'sectores'}`;
 /* Avisos del campo agregados por sector: todo lo que llegó, prácticas hechas, reportes de helada y de daño, y la hora del último. */
 function cuentasCampo() {
   const c = {}, de = s => (c[s] = c[s] || { avisos: 0, hechos: 0, helo: 0, dano: 0, total: 0, ultimo: '', nuevo: false });
-  const suma = (x, f) => { const d = de(x.sector); d.avisos++; f(d); if ((x.registrado || '') > d.ultimo) d.ultimo = x.registrado || ''; if (esNuevo(x)) d.nuevo = true; };
+  const suma = (x, f) => { const d = de(x.anexo || x.sector); d.avisos++; f(d); if ((x.registrado || '') > d.ultimo) d.ultimo = x.registrado || ''; if (esNuevo(x)) d.nuevo = true; };
   S.campo.acciones.forEach(a => suma(a, d => { d.hechos++; }));
   S.campo.reportes.forEach(r => suma(r, d => { d.total++; if (r.hubo_helada === 'sí') d.helo++; if (r.dano !== 'ninguno') d.dano++; }));
   return c;
@@ -732,6 +952,60 @@ function resumenRancha(m) {
   return `<p class="hacer-pie">${ico('gota')}<span><b>Rancha de la papa${d.hasta ? `, hasta el ${esc(d.hasta)}` : ''}:</b> ${rojos.length ? `riesgo alto en ${sectoresTxt(rojos.length)} (${esc(nombres(rojos))}). Avisa a la agencia agraria y a los productores de papa. ` : ''}${ambar.length ? `${rojos.length ? 'Riesgo medio' : 'riesgo medio'} en ${sectoresTxt(ambar.length)} (${esc(nombres(ambar))}): que revisen sus hojas. ` : ''}${!rojos.length && !ambar.length ? 'sin riesgo en estos sectores. ' : ''}Es el peor caso: variedad susceptible y 7 días o más sin fumigar.</span></p>`;
 }
 
+/* ------------------------------------------------------------------ daños reportados y ayuda estimada (Municipio) */
+/* Reportes de ejemplo para la demostración: no se guardan en ningún lado, siempre llevan la etiqueta "ejemplo" y no se les
+   puede marcar ayuda. Salen de los sectores con más prioridad de la noche que se mira. */
+function reportesEjemplo(m) {
+  const base = [{ familias: 12, perdida: 'casi_todo', crias_perdidas: 0 }, { familias: 6, perdida: 'mitad', crias_perdidas: 14 }, { familias: 3, perdida: 'poco', crias_perdidas: 0 }];
+  return m.prioridad.filter(k => m.grupo[k] !== 0).slice(0, base.length).map((k, i) => ({ sector: m.ss[k].nombre, anexo: m.ss[k].nombre, hubo_helada: 'sí', dano: 'fuerte',
+    perfil: base[i].crias_perdidas ? 'crias' : 'papa', origen: 'demostración', registrado: '', telefono: '', ...base[i] }));
+}
+const esEjemplo = r => r.origen === 'demostración';
+/* Por anexo: cuántos reportes de daño, la suma de familias, qué se perdió y cuántas crías. */
+function danosPorAnexo(m) {
+  const filas = S.campo.reportes.concat(S.ejemplos ? reportesEjemplo(m) : []).filter(r => r.hubo_helada === 'sí' && r.dano !== 'ninguno'), por = new Map();
+  filas.forEach(r => {
+    const a = r.anexo || r.sector, d = por.get(a) || { anexo: a, reportes: 0, familias: 0, crias: 0, perdida: { poco: 0, mitad: 0, casi_todo: 0 }, tels: [], ejemplo: true };
+    d.reportes++; d.familias += +r.familias || 0; d.crias += +r.crias_perdidas || 0; if (r.perdida in d.perdida) d.perdida[r.perdida]++;
+    if (r.telefono) d.tels.push(r.telefono); if (!esEjemplo(r)) d.ejemplo = false;
+    por.set(a, d);
+  });
+  return [...por.values()].sort((a, b) => (b.familias - a.familias) || (b.crias - a.crias) || a.anexo.localeCompare(b.anexo, 'es'));
+}
+/* La regla de la ayuda estimada. Es provisional (del equipo, no una norma del INDECI): por eso se ve y se cambia en pantalla. */
+const reglaAyuda = () => (S.regla || (S.regla = { frazadas: (S.malla.regla_ayuda || {}).frazadas_por_familia || 2, crias: (S.malla.regla_ayuda || {}).crias_por_kit || 10 }));
+function ayudaEstimada(d) {
+  const r = reglaAyuda(), frazadas = d.familias * r.frazadas, kits = d.crias ? Math.ceil(d.crias / r.crias) : 0;
+  return { frazadas, kits, texto: [frazadas ? `${frazadas} ${frazadas === 1 ? 'frazada' : 'frazadas'}` : '', kits ? `${kits} ${kits === 1 ? 'kit veterinario' : 'kits veterinarios'}` : ''].filter(Boolean).join(', ') };
+}
+const perdidaTxt = d => [...Object.entries(PERDIDA).filter(([k]) => d.perdida[k]).map(([k, t]) => `${t} en ${d.perdida[k]} ${d.perdida[k] === 1 ? 'chacra' : 'chacras'}`)].join(' · ');
+function bloqueDanos(m) {
+  const l = danosPorAnexo(m), r = reglaAyuda(), tot = l.reduce((t, d) => ({ reportes: t.reportes + d.reportes, familias: t.familias + d.familias, crias: t.crias + d.crias }), { reportes: 0, familias: 0, crias: 0 });
+  const paso = (campo, v, min) => `<span class="pasito chico"><button type="button" class="redondo" data-regla="${campo}|-1" aria-label="Menos" ${v <= min ? 'disabled' : ''}>${ico('menos')}</button><b>${v}</b><button type="button" class="redondo" data-regla="${campo}|1" aria-label="Más">${ico('mas')}</button></span>`;
+  const tarjeta = d => {
+    const a = ayudaEstimada(d), enviada = (S.campo.ayudas || []).find(x => x.sector === d.anexo), i = m.ss.findIndex(s => s.nombre === d.anexo);
+    return `<article class="dano ${enviada ? 'enviada' : ''}">
+      <header><b>${esc(d.anexo)}</b>${d.ejemplo ? '<span class="chip ejemplo">ejemplo</span>' : ''}<small>${d.reportes} ${d.reportes === 1 ? 'reporte' : 'reportes'}</small></header>
+      <div class="dano-cifras"><div><b>${d.familias}</b><span>${d.familias === 1 ? 'familia' : 'familias'}</span></div><div><b>${d.crias}</b><span>${d.crias === 1 ? 'cría perdida' : 'crías perdidas'}</span></div></div>
+      ${perdidaTxt(d) ? `<p class="dano-perdida">Se perdió: ${esc(perdidaTxt(d))}</p>` : ''}
+      <p class="envio">${ico('caja')}<span><b>${a.texto ? esc(a.texto) : 'Sin cifras para estimar'}</b></span></p>
+      ${d.tels.length ? `<p class="dano-tels">${d.tels.map(t => `<a class="boton chico" href="tel:${esc(t)}">${ico('telefono')}<span>${esc(t)}</span></a>`).join('')}</p>` : ''}
+      <div class="fila-botones">
+        ${d.ejemplo ? '' : enviada ? `<button type="button" class="boton listo" data-ayuda="${esc(d.anexo)}" data-quitar="1" aria-pressed="true">${ico('check')}<span>Ayuda enviada · ${esc(horaDeRegistro(enviada.registrado))}</span></button>`
+          : `<button type="button" class="boton primario" data-ayuda="${esc(d.anexo)}" data-texto="${esc(a.texto)}" aria-pressed="false">${ico('enviar')}<span>Marcar ayuda enviada</span></button>`}
+        ${i >= 0 ? `<button type="button" class="boton" data-anexo="${i}">${ico('ojo')}<span>Ver el sector</span></button>` : ''}
+      </div>
+    </article>`;
+  };
+  return `<div class="danos">
+    <div class="bloque-cab"><h2>Daños reportados y ayuda estimada</h2><span>${l.length ? `${tot.reportes} ${tot.reportes === 1 ? 'reporte' : 'reportes'} · ${familiasTxt(tot.familias)} · ${criasTxt(tot.crias)}` : 'sin reportes de daño'}</span></div>
+    <div class="regla"><span><b>Regla de cálculo:</b></span><span>${paso('frazadas', r.frazadas, 1)} frazadas por familia</span><span>1 kit veterinario cada ${paso('crias', r.crias, 1)} crías perdidas</span>
+      <small>Regla provisional del equipo, no una norma oficial: ajústala a lo que use tu municipio.</small></div>
+    ${l.length ? `<div class="dano-lista">${l.map(tarjeta).join('')}</div>` : `<p class="vacio-campo">Todavía no llega ningún reporte de daño de esta noche. Aquí se suman, por anexo, las familias y las pérdidas que reportan los agricultores.</p>`}
+    <div class="fila-botones angosta"><button type="button" class="boton chico" data-a="ejemplos" aria-pressed="${S.ejemplos}">${ico(S.ejemplos ? 'cerrar' : 'ojo')}<span>${S.ejemplos ? 'Quitar los ejemplos' : 'Ver con reportes de ejemplo'}</span></button></div>
+  </div>`;
+}
+
 function pintarMuni() {
   const n = nocheActual(), m = filasMuni(n), { ss, evs } = m, campo = cuentasCampo(), k = horaK(), X = exposicion();
   const provs = [...new Set(ss.map(s => s.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -747,7 +1021,7 @@ function pintarMuni() {
     return `<tr class="${e.c}" data-anexo="${i}" tabindex="0">
       <td class="c-n"><span class="puesto ${g === 1 ? 'top' : ''}">${puesto}</span></td>
       <td class="c-anexo"><b>${esc(s.nombre)}</b><small>${esc(s.provincia)} · ${miles(s.altura)} m</small></td>
-      <td class="c-riesgo"><span class="chip ${e.c} g${g}">${ico(ICO_COLOR[e.c])}${GRUPOS[g][0]}</span><small>${riesgo ? `daño fuerte: ${e.pf} % · ${e.motivo}` : `riesgo de daño: ${e.p} %`}</small></td>
+      <td class="c-riesgo"><span class="chip ${e.c} g${g}">${ico(ICO_COLOR[e.c])}${GRUPOS[g][0]}</span><small>${riesgo ? `riesgo ${nivelRiesgo(e).toLowerCase()} · ${e.motivo}` : 'riesgo bajo'}</small></td>
       ${X ? `<td class="c-expo"><b>${miles(s.pob)} hab.</b><small><span class="pre">distrito </span>${esc(s.distrito)} · ${alpacasTxt(s.alp)}</small></td>` : ''}
       <td class="c-noche">${A.tira(e.cs, k)}<small>${riesgo ? `desde las ${esc(e.ini)}` : 'sin horas de riesgo'}</small></td>
       <td class="c-horas"><b>${e.hr} h</b><small>${e.h0} h bajo 0 °C</small></td>
@@ -771,7 +1045,7 @@ function pintarMuni() {
     </article>`).join('');
   const sinRiesgo = m.de(0).length;
   $('#panel').innerHTML = `<section class="pantalla muni">
-    <div class="muni-titulo"><h1>¿A dónde mandar ayuda primero?</h1><p>${esc(n.nombre)} · ${sectoresTxt(m.prioridad.length)}${S.provincia ? ' de ' + esc(S.provincia) : ' de la Cordillera Blanca'}</p></div>
+    <div class="muni-titulo"><h1>¿A dónde mandar ayuda primero?</h1><p>${esc(n.nombre)} · ${sectoresTxt(m.prioridad.length)}${S.provincia ? ' de ' + esc(S.provincia) : ' de la Cordillera Blanca'} · <button type="button" class="enlace" data-a="muni-salir">Salir de la vista del municipio</button></p></div>
     <div class="exportar">
       <button type="button" class="boton primario" data-a="pdf" title="Informe en PDF para imprimir">${ico('descargar')}<span>Informe PDF</span></button>
       ${INFORME.puedeCompartir() ? `<button type="button" class="boton" data-a="compartir-pdf" title="Compartir el informe PDF con el menú del sistema">${ico('enviar')}<span>Compartir</span></button>` : ''}
@@ -785,6 +1059,7 @@ function pintarMuni() {
       <p class="hacer-pie">${ico('campana')}<span>${enRiesgo.length ? '<b>A las 7 a. m.</b> revisa los avisos del campo y reordena la ayuda según los daños. ' : ''}Van <b>${delCampo.avisos} ${delCampo.avisos === 1 ? 'aviso' : 'avisos'}</b>${delCampo.avisos ? ` de ${sectoresTxt(delCampo.sectores)}, ${delCampo.dano} con daño` : ''}.${enRiesgo.length && sinRiesgo ? ` ${sectoresTxt(sinRiesgo)} sin riesgo.` : ''}</span></p>
       ${resumenRancha(m)}
     </div>
+    ${bloqueDanos(m)}
     <div class="muni-barra">
       <h2>Todos los sectores</h2>
       <label>Provincia<select id="filtroProv"><option value="">Todas (${ss.length})</option>${provs.map(pr => `<option value="${esc(pr)}" ${S.provincia === pr ? 'selected' : ''}>${esc(pr)} (${ss.filter(s => s.provincia === pr).length})</option>`).join('')}</select></label>
@@ -903,19 +1178,19 @@ function datosConstancia() {
   else lineas.push(`Sin riesgo para ${que} según el modelo.`);
   if (ganado) lineas.push(`Sensación térmica mínima para las crías (temperatura con viento): ${num(e.st)} °C, con viento de ${e.viento} km/h. Umbral usado: ${num(e.critico)} °C de sensación (${p.fuente}).`);
   else lineas.push(`Umbral de daño para ${que}: ${num(e.critico)} °C en la hoja (${p.fuente}). Qasa avisa desde ${num(e.umbral)} °C en el aire, porque la hoja se enfría más que el aire.`);
-  lineas.push(`El pronóstico global solo (GFS, celdas de 27 km) daba ${num(e.gfs)} °C de mínima. En las pruebas, la mínima del modelo de Qasa falla en promedio ±${num(e.sigma)} °C.`);
+  lineas.push(`El pronóstico global solo (GFS, cuadros de 27 km) daba ${num(e.gfs)} °C de mínima. En las pruebas, la mínima del modelo de Qasa falla en promedio ±${num(e.sigma)} °C.`);
   return {
     noche: `Noche del ${DIA7[new Date(Date.UTC(an, me - 1, di)).getUTCDay()]} ${di} de ${MES12[me - 1]} de ${an}, de ${plano(n.horas[0])} a ${plano(n.horas[n.horas.length - 1])} del día siguiente`,
     generado: 'generada el ' + new Date().toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
     ficha: [['Lugar', `${s.nombre} · provincia de ${s.provincia}${s.distrito ? ' · distrito de ' + s.distrito : ''}`],
-            ['Celda del modelo', `3 km de lado · ${miles(s.altura)} m de altura · latitud ${num(lat, 3)}, longitud ${num(lon, 3)}`],
+            ['Zona del modelo', `3 km de lado · ${miles(s.altura)} m de altura · latitud ${num(lat, 3)}, longitud ${num(lon, 3)}`],
             ['Lo que protege', `${p.nombre} · ${sinParentesis(f.nombre)}`],
             ['Pronóstico', caso ? 'Noche real de demostración: el GFS de esa fecha (Open-Meteo), afinado a 3 km por el modelo de Qasa'
                                 : `GFS descargado el ${plano(S.datos.gfs_descargado)} (Open-Meteo), afinado a 3 km por el modelo de Qasa`]],
     color: e.c, titulo: `Alerta ${alerta[e.c]} · ${plano(e.titulo)} · ${plano(e.orden)}`,
     cifras: [['Mínima del aire', `${num(e.tmin)} °C`, `a las ${plano(e.hmin)}`],
              ['Horas bajo 0 °C', `${e.h0} h`, e.h0 ? 'con el aire a 0 °C o menos' : 'el aire no baja de 0 °C'],
-             ['Riesgo de daño', `${e.p} %`, `daño fuerte: ${e.pf} %`]],
+             ['Riesgo de daño', nivelRiesgo(e), `daño fuerte: ${nivelPorPct(e.pf).toLowerCase()}`]],
     lineas, horas: n.horas.map(plano), serie: e.serie, serieTxt: e.serie.map(v => num(v)), kmin: e.kmin,
     serieTitulo: ganado ? 'Sensación térmica para las crías, hora por hora (°C)' : 'Temperatura del aire según el modelo, hora por hora (°C)',
     reportes: todos.slice(-MAX).map(x => x.accion
@@ -952,17 +1227,16 @@ function pintarMapa() {
   const bz = $('#btnZoom'); bz.innerHTML = zoom === 'zona' ? `${ico('menos')}<span>Ver todo</span>` : `${ico('mas')}<span>${muni ? 'Acercar' : 'Mi zona'}</span>`;
   bz.setAttribute('aria-label', zoom === 'zona' ? 'Alejar: ver toda la cordillera' : 'Acercar el mapa'); bz.title = bz.getAttribute('aria-label');
   bz.classList.toggle('oculto', muni && !S.provincia);
-  $('#pieMapa').innerHTML = `<span class="clases" title="Temperatura del aire en cada celda">${MAPA.leyenda('claro').map(([txt, color]) => `<span><i class="celda" style="--c:${color}"></i>${txt}</span>`).join('')}</span>
+  $('#pieMapa').innerHTML = `<span class="clases" title="Temperatura del aire en cada cuadro">${MAPA.leyenda('claro').map(([txt, color]) => `<span><i class="celda" style="--c:${color}"></i>${txt}</span>`).join('')}</span>
     <span><i class="iso"></i>línea de 0 °C</span>
     <span><i class="f-rojo"></i>rojo</span><span><i class="f-ambar"></i>ámbar</span><span><i class="f-verde"></i>verde</span>
     ${muni && conAvisos ? '<span><i class="conteo">3</i>avisos del campo</span>' : ''}
-    <span class="pista">${rr ? 'Los puntos muestran el riesgo de rancha; los colores del mapa, la temperatura de esta noche. ' : ''}${S.fuente === 'gfs' ? 'Pronóstico global: un solo dato cada 27 km (cuadros punteados).' : (muni ? 'Toca un sector para ver su detalle.' : 'Toca el mapa para poner ahí tu chacra.') + ' Cada cuadro es una celda del modelo: 3 km.'}</span>
+    <span class="pista">${rr ? 'Los puntos muestran el riesgo de rancha; los colores del mapa, la temperatura de esta noche. ' : ''}${S.fuente === 'gfs' ? 'Pronóstico global: un solo dato cada 27 km (cuadros punteados).' : (muni ? 'Toca un sector para ver su detalle.' : 'Toca el mapa para poner ahí tu chacra.') + ' Cada cuadro mide 3 km.'}</span>
     <span class="credito">Mapa base de referencia (no entra al modelo): relieve SRTM (NASA y USGS) · ríos, lagos y vías © colaboradores de OpenStreetMap.</span>`;
 }
 function alTocarMapa(d) {
   if (S.vista === 'muni') { if (d.sector !== undefined) hojaAnexo(d.sector); return; }
-  const despues = () => { if (S.eligiendoEnMapa) { S.eligiendoEnMapa = false; if (S.bienvenida) { S.bienvenida = false; hojaPerfil(); } } };
-  const listo = () => { aviso(`Tu chacra: ${lugar().nombre} · ${miles(lugar().altura)} m`); despues(); };
+  const listo = () => aviso(`Tu chacra: ${lugar().nombre} · ${miles(lugar().altura)} m`);
   if (d.sector !== undefined) { elegirSector(d.sector); listo(); } else elegirPunto(d.fila, d.columna).then(listo);
 }
 
@@ -973,7 +1247,8 @@ function pintar() {
   if (S.vista === 'muni') { pintarMuni(); pintarCampo(); } else pintarChacra();
   $('#panel').scrollTop = y;
   ponerHora(S.hora);
-  if (esRancha() || S.vista === 'muni') {             // la rancha se pide solo cuando hace falta
+  /* La rancha se pide cuando hace falta: en su pantalla, en Municipio y, en vivo, para la luz de "Rancha" de quien siembra papa. */
+  if (esRancha() || S.vista === 'muni' || (S.modo === 'vivo' && S.perfil === 'papa')) {
     cargarRancha();
     if (esRancha() && S.vista === 'chacra' && S.punto && ranchaDatos() && !ranchaCelda()) cargarRanchaPunto();
   }
@@ -1000,28 +1275,101 @@ function abrirHoja(html, clase = '') { const m = $('#modal'); m.className = 'mod
 function cerrarHoja() { $('#modal').classList.add('oculto'); }
 const cabHoja = (titulo, extra = '') => `<div class="hoja-cab"><h3>${titulo}</h3>${extra}<button type="button" class="redondo" data-cerrar aria-label="Cerrar">${ico('cerrar')}</button></div>`;
 
-function listaSectores(filtro = '') {
-  const evs = S.datos ? nocheActual().ev[claveEv()] : null, f = filtro.trim().toLowerCase();
-  const provs = [...new Set(S.malla.sectores.map(s => s.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
+/* ------------------------------------------------------------------ bienvenida: mi chacra en dos pasos */
+/* La primera vez, y cada vez que se toca "Cambiar mi chacra": ¿dónde está tu chacra? y ¿qué siembras o crías?
+   No hay cuenta ni contraseña: la respuesta queda en este equipo (recordar()). Solo usa /api/malla, así que se puede
+   contestar mientras el servidor prepara el pronóstico. */
+const B = { paso: 0, primera: false, sector: -1, filtro: '', nota: '' };
+const bAbierta = () => B.paso > 0;
+function abrirBienvenida(primera = false) {
+  B.primera = primera; B.paso = 1; B.sector = primera || S.punto ? -1 : S.sector; B.filtro = ''; B.nota = '';
+  detenerVoz(); cerrarHoja(); $('#bienvenida').classList.remove('oculto'); pintarBienvenida();
+}
+function cerrarBienvenida() { B.paso = 0; $('#bienvenida').classList.add('oculto'); }
+
+function bLista() {
+  const f = sinTildes(B.filtro.trim()), provs = [...new Set(S.malla.sectores.map(s => s.provincia))].sort((a, b) => a.localeCompare(b, 'es'));
   return provs.map(pr => {
-    const ops = S.malla.sectores.map((s, k) => [s, k]).filter(([s]) => s.provincia === pr && (!f || (s.nombre + ' ' + pr).toLowerCase().includes(f)));
+    const ops = S.malla.sectores.map((s, k) => [s, k]).filter(([s]) => s.provincia === pr && (!f || sinTildes(s.nombre + ' ' + pr).includes(f)));
     if (!ops.length) return '';
-    return `<div class="grupo">${esc(pr)}</div><div class="opciones">` + ops.map(([s, k]) =>
-      `<button type="button" data-sector="${k}" class="${!S.punto && k === S.sector ? 'on' : ''}">${evs ? `<i class="punto ${evs[k].c}" title="${NOMBRE_COLOR[evs[k].c]}"></i>` : ''}<span>${esc(s.nombre)}</span><small>${miles(s.altura)} m</small></button>`).join('') + '</div>';
+    return `<div class="grupo">${esc(pr)}</div>` + ops.map(([s, k]) =>
+      `<button type="button" class="b-sector${k === B.sector ? ' on' : ''}" data-bsector="${k}" ${k === B.sector ? 'aria-current="true"' : ''}><span>${esc(s.nombre)}</span><small>${s.altura >= PUNA_M ? 'puna · ' : ''}${miles(s.altura)} m</small></button>`).join('');
   }).join('') || '<p class="nota">No hay sectores con ese nombre.</p>';
 }
-function hojaSector() {
-  const alpaca = (S.malla.assets || []).includes('alpaca_alerta.png');
-  abrirHoja(`${cabHoja(S.bienvenida ? 'Hola. ¿Dónde está tu chacra?' : '¿Dónde está tu chacra?')}
-    ${S.bienvenida ? `<div class="saludo">${alpaca ? '<img src="assets/alpaca_alerta.png" alt="">' : ''}<p>Qasa te dice si esta noche hiela ahí y hasta qué hora puedes proteger.</p></div>` : ''}
-    <div class="fila-botones">
-      <button type="button" class="boton primario" data-a="ubicacion">${ico('ubicacion')}<span>Usar mi ubicación</span></button>
-      <button type="button" class="boton" data-a="elegir-mapa">${ico('mapa')}<span>Tocar en el mapa</span></button>
-    </div>
-    <p id="ubiMsg" class="nota oculto" role="status"></p>
-    <label class="buscador">${ico('buscar')}<input type="search" id="buscaSector" placeholder="Escribe tu pueblo o sector" autocomplete="off" aria-label="Buscar sector"></label>
-    <div id="listaSectores">${listaSectores()}</div>`);
+const bElegidoTxt = () => { const s = S.malla.sectores[B.sector]; return s ? `<b>${esc(s.nombre)}</b> · ${esc(s.provincia)} · ${miles(s.altura)} m${B.nota ? ` · ${esc(B.nota)}` : ''}` : esc(B.nota || 'Toca tu sector en la lista o en el mapa.'); };
+function bMini() {
+  const cv = $('#bMini'); if (cv) MAPA.mini(cv, S.malla, { px: 8, suave: true, puntos: S.malla.sectores.map((s, k) => ({ fila: s.fila, columna: s.columna, sel: k === B.sector })) });
 }
+function pintarBienvenida() {
+  const c = $('#bienvenida'), s = B.sector >= 0 ? S.malla.sectores[B.sector] : null;
+  const cab = `<header class="b-cab">
+      <span class="b-marca"><span class="sello-logo">${ico('copo')}<img src="assets/icono_qasa.png" alt="" width="40" height="40" onerror="this.remove()"></span><b>Qasa</b></span>
+      <span class="b-paso" role="img" aria-label="Paso ${B.paso} de 2"><i class="${B.paso === 1 ? 'on' : 'hecho'}">1</i><i class="${B.paso === 2 ? 'on' : ''}">2</i></span>
+      ${B.primera ? '' : `<button type="button" class="redondo" data-a="b-cerrar" aria-label="Cerrar sin cambiar">${ico('cerrar')}</button>`}
+    </header>`;
+  if (B.paso === 1) {
+    c.innerHTML = `<div class="b-caja">${cab}
+      <div class="b-titulo"><h1 id="bTitulo" tabindex="-1">¿Dónde está tu chacra?</h1>
+        <p>${B.primera ? 'Hola. Qasa te avisa si esta noche hiela en tu chacra y hasta qué hora puedes protegerla. Sin cuenta ni contraseña.' : 'Elige tu sector en la lista o tócalo en el mapa.'}</p></div>
+      <div class="b-donde">
+        <div class="b-mapa"><canvas id="bMini" role="img" aria-label="Mapa pequeño de la Cordillera Blanca con los sectores. La misma lista está al lado."></canvas><small>Toca cerca de tu chacra</small></div>
+        <div class="b-lista">
+          <label class="buscador">${ico('buscar')}<input type="search" id="bBusca" placeholder="Busca tu pueblo" autocomplete="off" aria-label="Buscar sector" value="${esc(B.filtro)}"></label>
+          <button type="button" class="boton" data-a="b-ubicacion">${ico('ubicacion')}<span>Usar mi ubicación</span></button>
+          <div id="bSectores">${bLista()}</div>
+        </div>
+      </div>
+      <footer class="b-pie">
+        <p id="bElegido" class="b-elegido" role="status">${bElegidoTxt()}</p>
+        <button type="button" class="boton primario b-sig" data-a="b-sig" ${s ? '' : 'disabled'}><span>Siguiente</span>${ico('der')}</button>
+      </footer></div>`;
+    bMini();
+    const el = $('#bSectores .on'); if (el) el.scrollIntoView({ block: 'center' });
+  } else {
+    c.innerHTML = `<div class="b-caja">${cab}
+      <div class="b-titulo"><h1 id="bTitulo" tabindex="-1">¿Qué siembras o crías?</h1>
+        <p>En <b>${esc(s.nombre)}</b> (${esc(s.provincia)}, ${miles(s.altura)} m). Lo puedes cambiar cuando quieras.</p></div>
+      <div class="b-que">${Object.entries(S.malla.perfiles).map(([k, v]) =>
+        `<button type="button" data-bperfil="${k}" class="${!B.primera && k === S.perfil ? 'on' : ''}">${ico(ICO_PERFIL[k] || 'brote')}<span><b>${esc(CORTO_PERFIL[k] || v.nombre)}</b><small>${esc(SUB_PERFIL[k] || '')}</small></span></button>`).join('')}</div>
+      <footer class="b-pie">
+        <button type="button" class="boton" data-a="b-atras">${ico('izq')}<span>Atrás</span></button>
+        <p class="b-elegido">Se guarda solo en este equipo.</p>
+      </footer></div>`;
+  }
+  $('#bTitulo').focus({ preventScroll: true });
+}
+/* Elegir en el mapa chico o con la ubicación: se marca en la lista y se confirma con "Siguiente". */
+function bElegir(k, nota = '') {
+  B.sector = k; B.nota = nota; if (B.filtro) { B.filtro = ''; const b = $('#bBusca'); if (b) b.value = ''; }
+  $('#bSectores').innerHTML = bLista(); $('#bElegido').innerHTML = bElegidoTxt(); $('[data-a="b-sig"]').disabled = k < 0; bMini();
+  const el = $('#bSectores .on'); if (el) el.scrollIntoView({ block: 'center' });
+}
+const sectorCercano = (fila, columna) => S.malla.sectores.reduce((m, s, i) => { const d = Math.hypot(s.fila - fila, s.columna - columna); return d < m.d ? { k: i, d } : m; }, { k: -1, d: 1e9 });
+function bUbicacion() {
+  const decir = t => { B.nota = t; const el = $('#bElegido'); if (el) el.innerHTML = bElegidoTxt(); };
+  if (!navigator.geolocation) return decir('este navegador no da la ubicación: elige de la lista');
+  decir('buscando tu ubicación…');
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (B.paso !== 1) return;
+    const res = ubicarEnMalla(pos.coords.latitude, pos.coords.longitude);
+    if (res.fuera) return decir('Qasa todavía no cubre tu zona, solo la Cordillera Blanca: elige un sector de la lista');
+    const c = sectorCercano(res.fila, res.columna), km = Math.round(c.d * 3);
+    bElegir(c.k, km >= 2 ? `el sector más cercano a ti, a ${km} km` : 'el sector donde estás');
+  }, err => decir(err && err.code === 1 ? 'activa el permiso de ubicación o elige de la lista' : 'no se pudo obtener tu ubicación: elige de la lista'),
+  { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+}
+function bTerminar(perfil) {
+  const p = S.malla.perfiles[perfil], cambio = B.primera || perfil !== S.perfil;
+  S.sector = B.sector; S.punto = null; S.perfil = perfil;
+  if (cambio) {                             // sin preguntar la etapa: se usa la más sensible (avisa antes) y se puede afinar en "Ver más"
+    S.riesgo = 'helada';
+    if (p.tipo === 'cultivo') { S.faseNoSe = true; S.fase = faseMasSensible(p); } else { S.faseNoSe = false; S.fase = p.fases[0].clave; }
+  }
+  S.bienvenida = false; S.pestana = 'alerta'; S.detalle = false; recordar(); cerrarBienvenida();
+  if (!S.datos) return pintarEspera();      // el pronóstico todavía se está preparando: la pantalla de espera ya dice para dónde
+  S.hora = evaluacion().kmin; pintar(); $('#panel').scrollTop = 0;      // la cabecera de la tarjeta ya dice dónde y qué: no hace falta otro aviso encima
+}
+
 function hojaPerfil() {
   const ps = S.malla.perfiles, p = perfilActual(), cultivo = p.tipo === 'cultivo', sensible = p.fases.find(f => f.clave === faseMasSensible(p)) || p.fases[0];
   const rr = esRancha(), R = S.malla.rancha, f = diasFumigo();
@@ -1045,56 +1393,40 @@ function hojaPerfil() {
     <p class="nota">Umbrales: ${esc(p.fuente)}.</p>
     <div class="fila-botones"><button type="button" class="boton primario" data-cerrar>Listo</button></div>`);
 }
-function hojaPorque() {
-  const n = nocheActual(), e = evaluacion(), s = lugar();
-  abrirHoja(`${cabHoja('¿Por qué en mi chacra?')}
-    <p><b>${esc(s.nombre)}</b> (${esc(s.provincia)}) · ${esc(n.nombre)}</p>
-    <div class="comparar">
-      <div><b>${num(e.gfs)} °C</b><span>Pronóstico global · celdas de 27 km</span></div>
-      <div class="nuestro"><b>${num(e.tmin)} °C</b><span>Qasa · celdas de 3 km</span></div>
-    </div>
-    <p>${esc(explicarChacra(e, s))}</p>
-    <p class="nota">${esc(e.porque)}</p>
-    <div class="fila-botones">
-      <button type="button" class="boton" data-a="comparar-mapa">${ico('mapa')}<span>Verlo en el mapa</span></button>
-      <button type="button" class="boton primario" data-cerrar>Entendido</button>
-    </div>`);
-}
 function hojaMenu() {
   abrirHoja(`${cabHoja('Más opciones')}
     <div class="opciones menu">
+      ${S.vista === 'muni' ? `<button type="button" data-v="chacra">${ico('brote')}<span>Ir a Mi chacra</span></button>` : `<button type="button" data-a="muni-entrar">${ico('edificio')}<span>${MUNI.ok ? 'Ir a la vista del municipio' : 'Soy del municipio'}</span></button>`}
       <button type="button" data-a="datos">${ico(S.modo === 'caso' ? 'senal' : 'calendario')}<span>${S.modo === 'caso' ? 'Volver a hoy, en vivo' : 'Ver una noche real de helada · ' + fechaCaso()}</span></button>
-      <button type="button" data-a="escalar">${ico('rejilla')}<span>Más usos del mismo modelo</span></button>
       <button type="button" data-a="info">${ico('ayuda')}<span>Cómo funciona y cuánto acierta</span></button>
     </div>`);
 }
 
-function hojaEscalar() {
-  const n = nocheActual(), e = evaluacion(), s = lugar();
-  const vmax = Math.max(...e.vientos), vmin = Math.min(...e.vientos), rhMin = Math.min(...e.rhs), rhMax = Math.max(...e.rhs);
-  const chuno = e.tmin <= -2 && rhMin <= 75, chunoSuave = !chuno && e.tmin <= 0, ruta = e.st <= -3 || (e.tmin <= 0 && vmax >= 20), hielo = e.tmin <= 0;
-  const quema = rhMin <= 50 && vmax >= 15, fumiga = vmin > 12;
-  const usos = [
-    { c: chuno ? 'verde' : chunoSuave ? 'ambar' : '', i: 'copo', t: 'Productor de chuño (la helada como oportunidad)', tag: chuno ? 'Noche ideal para chuño' : chunoSuave ? 'Helada suave' : 'No alcanza para helar',
-      d: chuno ? `Mínima de ${num(e.tmin)} °C cerca de las ${e.hmin} y aire seco (hasta ${rhMin} % de humedad): la misma helada que daña la papa fresca sirve para hacer chuño.`
-               : `Mínima de ${num(e.tmin)} °C y humedad de ${rhMin} a ${rhMax} %. Para buen chuño convienen heladas bajo −2 °C y noches secas.`, v: 'Usa la temperatura mínima y la humedad' },
-    { c: ruta ? 'rojo' : e.st <= 2 ? 'ambar' : 'verde', i: 'viento', t: 'Guía de montaña en ruta alta', tag: ruta ? 'Postergar el ascenso' : e.st <= 2 ? 'Ir con abrigo técnico' : 'Ruta estable',
-      d: ruta ? `Sensación mínima de ${num(e.st)} °C con viento de hasta ${vmax} km/h: conviene postergar la salida de madrugada.` : `Sensación de ${num(e.st)} °C y viento de hasta ${vmax} km/h en esta celda.`, v: 'Usa la temperatura y el viento' },
-    { c: hielo ? 'rojo' : e.tmin <= 2 ? 'ambar' : 'verde', i: 'alerta', t: 'Transporte en abras y pasos altos', tag: hielo ? `Riesgo de hielo (${e.hmin})` : e.tmin <= 2 ? 'Precaución al alba' : 'Vía sin hielo',
-      d: hielo ? `Temperatura bajo 0 °C (mínima de ${num(e.tmin)} °C hacia las ${e.hmin}). Conviene salir después del amanecer.` : `Mínima de ${num(e.tmin)} °C: poca probabilidad de escarcha sobre la pista en esta celda.`, v: 'Usa la temperatura de cada hora' },
-    { c: quema ? 'rojo' : rhMin <= 55 ? 'ambar' : 'verde', i: 'sol', t: 'Prevención de incendios y quemas', tag: quema ? 'No quemar hoy' : rhMin <= 55 ? 'Vigilar el viento' : 'Humedad segura',
-      d: quema ? `Aire seco (${rhMin} % de humedad) y ráfagas de ${vmax} km/h: alto riesgo de que el fuego se propague.` : `Humedad mínima de ${rhMin} % y viento máximo de ${vmax} km/h esta noche.`, v: 'Usa la humedad y el viento' },
-    { c: fumiga ? 'ambar' : 'verde', i: 'gota', t: 'Fumigación agrícola sin deriva', tag: fumiga ? 'Ventana estrecha' : 'Buena ventana',
-      d: fumiga ? `El viento no baja de ${vmin} km/h (máximo ${vmax} km/h): puede arrastrar el producto.` : `Hay horas con viento calmo (desde ${vmin} km/h) para aplicar sin que el viento arrastre el producto.`, v: 'Usa la velocidad del viento' },
-  ];
-  abrirHoja(`${cabHoja('Mismo modelo, más usos')}
-    <p>El modelo de Kaggle queda congelado y entrega <b>4 variables cada hora en celdas de 3 km</b>. Para abrir un servicio nuevo solo cambia la tabla de umbrales. Así se ve <b>${esc(s.nombre)}</b> (${miles(s.altura)} m) en ${esc(n.nombre.toLowerCase())}:</p>
-    <div class="cifras cuatro">
-      <div><span>Mínima</span><b>${num(e.tmin)} °C</b></div><div><span>Sensación</span><b>${num(e.st)} °C</b></div>
-      <div><span>Viento máx.</span><b>${vmax} km/h</b></div><div><span>Humedad</span><b>${rhMin}–${rhMax} %</b></div>
-    </div>
-    <div class="usos">${usos.map(u => `<div class="uso"><div class="uso-cab">${ico(u.i)}<b>${u.t}</b><span class="chip ${u.c}">${esc(u.tag)}</span></div><p>${esc(u.d)}</p><small>${u.v}</small></div>`).join('')}</div>
-    <p class="nota">En esta hackathon están construidos Agricultor (papa y maíz), Ganadero (crías) y Municipio. Estos cinco perfiles son ilustrativos: muestran cómo escala el mismo motor sin reentrenar.</p>`, 'ancha');
+/* La puerta de la vista Municipio: un código que comprueba el servidor. Con el código de demostración, la hoja lo dice. */
+function hojaMuni(error = '') {
+  const demo = S.malla.clave_demo;
+  abrirHoja(`${cabHoja('Vista del municipio')}
+    <p>Es para Defensa Civil y el municipio: ahí se ve qué anexos atender primero y se marca la ayuda enviada.</p>
+    <label class="buscador">${ico('edificio')}<input type="text" id="claveMuni" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Código del municipio" aria-label="Código del municipio"></label>
+    ${error ? `<p class="nota error" role="alert">${esc(error)}</p>` : ''}
+    ${demo ? `<p class="nota-limite">${ico('info')}<span>Demostración: el código es <b>${esc(demo)}</b>. En un municipio real lo define quien instala Qasa.</span></p>` : ''}
+    <div class="fila-botones"><button type="button" class="boton primario" data-a="clave-enviar">${ico('der')}<span>Entrar</span></button></div>`);
+  const c = $('#claveMuni'); if (c) c.focus({ preventScroll: true });
+}
+async function comprobarClave(clave) {
+  try { const r = await (await fetch('/api/clave', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave }) })).json(); return !!r.ok; }
+  catch (e) { return false; }
+}
+async function entrarMuni() {
+  const clave = ($('#claveMuni') || {}).value || '';
+  if (!clave.trim()) return hojaMuni('Escribe el código.');
+  if (!(await comprobarClave(clave.trim()))) return hojaMuni('Ese código no es. Pídelo en tu municipio.');
+  MUNI.clave = clave.trim(); MUNI.ok = true; try { localStorage.setItem('qasa_muni', MUNI.clave); } catch (e) { /* sin almacenamiento */ }
+  cerrarHoja(); cambiarVista('muni');
+}
+function salirMuni() {
+  MUNI.ok = false; MUNI.clave = ''; try { localStorage.removeItem('qasa_muni'); } catch (e) { /* sin almacenamiento */ }
+  S.ejemplos = false; cambiarVista('chacra');
 }
 
 function hojaInfo() {
@@ -1118,6 +1450,9 @@ function hojaInfo() {
       <li>El modelo predice el aire a 2 m. La hoja se enfría más, por eso se avisa ${S.malla.margen_hoja} °C antes.</li>
       <li><b>Helada blanca o negra:</b> si la hoja no llega al punto de escarcha del aire (calculado con la humedad del modelo), no se forma hielo y la helada es negra. Según la FAO (Frost Protection, cap. 1), la negra suele dañar más. Es una estimación.</li>
       <li>Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca. En otros meses puede fallar más.</li>
+      <li><b>Dónde falla más:</b> en las noches más raras (heladas muy fuertes, aire muy seco o muy húmedo), que son pocas en los datos con que aprendió; donde el relieve cambia de golpe, porque en 3 km caben varias alturas; y en el viento. Por eso la alerta lleva margen y la app avisa cuando tu zona es de relieve quebrado.</li>
+      <li>La vista del municipio pide un código: solo desde ahí se marca la ayuda enviada y se ven los teléfonos que dejaron los agricultores.</li>
+      <li>La ayuda estimada usa una regla provisional del equipo (frazadas por familia y kits por crías perdidas). No es una norma oficial.</li>
       <li>Los reportes de los agricultores arman el mapa del municipio y servirán para ajustar el margen de la alerta. El modelo no se reentrena con ellos.</li>
       <li>El SMS es una vista previa: Qasa no envía mensajes por sí sola.</li>
       <li>Cada descarga del pronóstico global se guarda en el equipo. Si falla internet, Qasa usa la última y avisa de qué fecha y hora es.</li>
@@ -1129,8 +1464,8 @@ function hojaInfo() {
 /* El detalle de un sector para el municipio: por qué está en ese puesto, qué enviar y cómo avisar. */
 function hojaAnexo(i) {
   const n = nocheActual(), s = S.malla.sectores[i], e = muniEvaluaciones(n)[i], ep = n.ev['papa|floracion'][i], ec = n.ev['crias|recien_nacidas'][i], rm = ranchaMuni(i);
-  const avisos = [...S.campo.acciones, ...S.campo.reportes].filter(x => x.sector === s.nombre).sort((a, b) => (b.registrado || '').localeCompare(a.registrado || ''));
-  const linea = (t, x, v) => `<div class="perfil-fila"><span class="chip ${x.c}">${ico(ICO_COLOR[x.c])}${nivelRiesgo(x)} · ${x.p} %</span><b>${t}</b><span>${v}</span></div>`;
+  const avisos = [...S.campo.acciones, ...S.campo.reportes].filter(x => (x.anexo || x.sector) === s.nombre).sort((a, b) => (b.registrado || '').localeCompare(a.registrado || ''));
+  const linea = (t, x, v) => `<div class="perfil-fila"><span class="chip ${x.c}">${ico(ICO_COLOR[x.c])}${nivelRiesgo(x)}</span><b>${t}</b><span>${v}</span></div>`;
   abrirHoja(`${cabHoja(esc(s.nombre), `<span class="hoja-sub">${esc(s.provincia)} · ${miles(s.altura)} m · ${esc(n.nombre)}</span>`)}
     <div class="perfiles-anexo">
       ${linea('Papa en flor', ep, `mínima ${num(ep.tmin)} °C a las ${esc(ep.hmin)}`)}
@@ -1165,7 +1500,7 @@ function hojaAnexo(i) {
 /* ------------------------------------------------------------------ eventos */
 async function enviar(ruta, cuerpo) {
   const n = nocheActual();
-  const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', ...cabeceras() },
     body: JSON.stringify({ modo: S.modo, fecha: S.datos.fecha, noche: n.clave, sector: S.sector, fila: S.punto ? S.punto.fila : null, columna: S.punto ? S.punto.columna : null,
                            perfil: S.perfil, fase: S.fase, ...cuerpo }) });
   const res = await r.json();
@@ -1177,7 +1512,10 @@ async function copiar(donde = '#textoCanal') {
   try { await navigator.clipboard.writeText(plano(t.textContent)); aviso('Copiado. Pégalo en tu mensaje.'); }
   catch (e) { const r = document.createRange(); r.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(r); aviso('Mantén presionado el texto para copiarlo.'); }
 }
-function cambiarVista(v) { S.vista = v; detenerVoz(); pararReproduccion(); cerrarHoja(); S.zoom = Q.get('zoom') || ''; S.hora = horaInicial(); pintar(); cargarCampo(); }
+function cambiarVista(v) {
+  if (v === 'muni' && !MUNI.ok) return hojaMuni();          // sin el código no hay vista del municipio
+  S.vista = v; detenerVoz(); pararReproduccion(); cerrarHoja(); S.zoom = Q.get('zoom') || ''; S.hora = horaInicial(); S.firmaCampo = null; pintar(); cargarCampo();
+}
 function cambiarPestana(p) { S.pestana = p; detenerVoz(); pintar(); $('#panel').scrollTop = 0; }
 
 document.addEventListener('click', async ev => {
@@ -1185,6 +1523,17 @@ document.addEventListener('click', async ev => {
   const b = ev.target.closest('button, a.boton, [data-anexo]'); if (!b || b.disabled) return;
   const d = b.dataset;
   if (d.v) cambiarVista(d.v);
+  else if (d.ayuda) {                       // el municipio marca (o desmarca) la ayuda enviada a un anexo
+    b.disabled = true;
+    try { recibirCampo(await enviar('/api/ayuda', { anexo: d.ayuda, ayuda: d.texto || '', enviada: !d.quitar })); pintar(); aviso(d.quitar ? 'Desmarcado.' : `Listo. En ${d.ayuda} ya ven que la ayuda va en camino.`, 5000); }
+    catch (e) { b.disabled = false; aviso('No se pudo guardar. Inténtalo otra vez.'); }
+  }
+  else if (d.regla) { const [c, x] = d.regla.split('|'), r = reglaAyuda(); r[c] = limita(r[c] + (+x), 1, 50); pintar(); }
+  else if (d.ranexo) { leerReporte(); REP.anexo = d.ranexo; hojaReporte(); }
+  else if (d.rperdida) { leerReporte(); REP.perdida = d.rperdida; hojaReporte(); }
+  else if (d.rmas) { leerReporte(); const [c, x] = d.rmas.split('|'); REP[c] = limita(x[0] === '=' ? +x.slice(1) : REP[c] + (+x), c === 'crias' ? 0 : 1, c === 'crias' ? 5000 : 500); hojaReporte(); }
+  else if (d.dia !== undefined) { S.dia = +d.dia; S.ficha = null; pintar(); }
+  else if (d.ficha) { S.ficha = d.ficha; pintar(); }
   else if (d.p) cambiarPestana(d.p);
   else if (d.f) { S.fuente = d.f === 'gfs' ? 'gfs' : 'qasa'; pintar(); }
   else if (d.canal) { S.canal = d.canal; detenerVoz(); pintar(); }
@@ -1192,10 +1541,9 @@ document.addEventListener('click', async ev => {
   else if (d.orden) { S.orden = d.orden; pintar(); }
   else if (d.noche !== undefined) { S.noche = +d.noche; detenerVoz(); alCambiarNoche(); }
   else if (d.anexo !== undefined) hojaAnexo(+d.anexo);
-  else if (d.sector !== undefined) {
-    const enHoja = !!b.closest('#modal'); elegirSector(+d.sector);
-    if (enHoja && S.bienvenida) { S.bienvenida = false; hojaPerfil(); } else if (enHoja) cerrarHoja();
-  }
+  else if (d.bsector !== undefined) { B.sector = +d.bsector; B.nota = ''; B.paso = 2; pintarBienvenida(); }     // tocar un sector de la lista ya pasa al paso 2
+  else if (d.bperfil) bTerminar(d.bperfil);
+  else if (d.riesgo) { S.riesgo = d.riesgo === 'rancha' ? 'rancha' : 'helada'; if (S.pestana === 'clima') S.pestana = 'alerta'; recordar(); detenerVoz(); pintar(); $('#panel').scrollTop = 0; }
   else if (d.perfil) {
     const enHoja = !!b.closest('#modal');
     if (d.perfil === 'rancha') { S.riesgo = 'rancha'; if (S.perfil !== 'papa') { S.perfil = 'papa'; S.fase = 'floracion'; S.faseNoSe = false; } }
@@ -1237,13 +1585,22 @@ document.addEventListener('click', async ev => {
     try { await enviar('/api/reporte', { hubo, dano }); await cargarCampo(); pintar(); aviso('Gracias. Tu reporte ya aparece en Municipio.'); }
     catch (e) { aviso('No se pudo enviar el reporte. Inténtalo otra vez.'); $$('[data-rep]').forEach(x => { x.disabled = false; }); }
   }
-  else if (d.a === 'sector') hojaSector();
+  else if (d.a === 'rep-dano') abrirReporte();
+  else if (d.a === 'rep-enviar') enviarReporte(b);
+  else if (d.a === 'muni-entrar') { if (MUNI.ok) cambiarVista('muni'); else hojaMuni(); }
+  else if (d.a === 'muni-salir') salirMuni();
+  else if (d.a === 'clave-enviar') entrarMuni();
+  else if (d.a === 'ejemplos') { S.ejemplos = !S.ejemplos; pintar(); }
+  else if (d.a === 'clima-otra') { delete S.clima[claveClima()]; pintar(); }
+  else if (d.a === 'cambiar-chacra') abrirBienvenida(false);
+  else if (d.a === 'b-sig') { if (B.sector >= 0) { B.paso = 2; pintarBienvenida(); } }
+  else if (d.a === 'b-atras') { B.paso = 1; pintarBienvenida(); }
+  else if (d.a === 'b-cerrar') cerrarBienvenida();
+  else if (d.a === 'b-ubicacion') bUbicacion();
+  else if (d.a === 'reintentar') cargarDatos();
   else if (d.a === 'perfil') hojaPerfil();
   else if (d.a === 'ubicacion') usarMiUbicacion();
-  else if (d.a === 'elegir-mapa') { cerrarHoja(); S.eligiendoEnMapa = true; S.zoom = 'todo'; S.pestana = 'mapa'; pintar(); aviso('Toca tu chacra en el mapa.', 5000); }
-  else if (d.a === 'comparar-mapa') { cerrarHoja(); S.fuente = 'gfs'; S.pestana = 'mapa'; pintar(); }
-  else if (d.a === 'porque') hojaPorque();
-  else if (d.a === 'escalar') hojaEscalar();
+  else if (d.a === 'comparar-mapa') { if (ancho()) S.fuente = S.fuente === 'gfs' ? 'qasa' : 'gfs'; else S.pestana = 'mapa'; pintar(); }   // en pantalla ancha el mapa ya está a la vista: se cambia de 3 km a 27 km
   else if (d.a === 'info') hojaInfo();
   else if (d.a === 'menu') hojaMenu();
   else if (d.a === 'voz') hablar(b);
@@ -1272,49 +1629,60 @@ document.addEventListener('click', async ev => {
   else if (d.a === 'ver-chacra') { S.sector = +d.k; S.punto = null; S.perfil = muniEvaluaciones(nocheActual())[+d.k].esCrias ? 'crias' : 'papa'; S.fase = S.perfil === 'crias' ? 'recien_nacidas' : 'floracion'; S.faseNoSe = false; S.riesgo = 'helada'; S.pestana = 'alerta'; S.hora = evaluacion().kmin; recordar(); cambiarVista('chacra'); }
 });
 document.addEventListener('change', ev => {
+  if (ev.target.id === 'rAcepta') { const e = $('#rError'); if (e) e.classList.add('oculto'); return; }
   if (ev.target.id === 'filtroProv') { S.provincia = ev.target.value; S.hora = horaInicial(); pintar(); }
   else if (ev.target.id === 'criterio') { S.criterio = ev.target.value; pintar(); }
   else if (ev.target.id === 'selNoche') { S.noche = +ev.target.value; alCambiarNoche(); }
 });
 document.addEventListener('input', ev => {
-  if (ev.target.id === 'buscaSector') { $('#listaSectores').innerHTML = listaSectores(ev.target.value); return; }
-  if (ev.target.id !== 'costo' && ev.target.id !== 'perdida') return;
-  S[ev.target.id] = Math.max(0, +ev.target.value || 0); recordar(); conviene();
+  if (ev.target.id === 'bBusca') { B.filtro = ev.target.value; $('#bSectores').innerHTML = bLista(); }
 });
 document.addEventListener('keydown', ev => {
-  if (ev.key === 'Escape') cerrarHoja();
+  if (ev.key === 'Escape') { if (hojaAbierta()) cerrarHoja(); else if (bAbierta() && !B.primera) cerrarBienvenida(); }
+  if (ev.key === 'Enter' && ev.target.id === 'claveMuni') { ev.preventDefault(); entrarMuni(); }
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[data-anexo]')) { ev.preventDefault(); hojaAnexo(+ev.target.dataset.anexo); }
 });
 window.matchMedia('(min-width: 1000px)').addEventListener('change', () => pintar());
 setInterval(() => { const c = $('.cuenta'), e = evaluacion(); if (c && e) c.outerHTML = cuentaRegresiva(e); }, 30000);
 setInterval(() => { if (!document.hidden && S.datos) cargarCampo(); }, 10000);
+/* El mapa chico de la bienvenida: tocar cerca de la chacra marca el sector más cercano. */
+$('#bienvenida').addEventListener('click', ev => {
+  const cv = ev.target.closest('#bMini'); if (!cv) return;
+  const r = cv.getBoundingClientRect(), M = S.malla;
+  bElegir(sectorCercano(M.filas - (ev.clientY - r.top) / r.height * M.filas - 0.5, (ev.clientX - r.left) / r.width * M.columnas - 0.5).k);
+});
 /* "Hoy" y "mañana" cambian con la hora: la rancha en vivo se vuelve a pedir cada 10 minutos, sin borrar lo que se ve. */
 setInterval(() => { if (!document.hidden && S.modo === 'vivo' && S.rancha.vivo && (esRancha() || S.vista === 'muni')) cargarRancha(true); }, 600000);
 /* Al volver a esta pestaña (por ejemplo, de la del agricultor a la del municipio) los avisos se piden de inmediato, sin esperar el ciclo. */
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.datos) cargarCampo(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.datos) { cargarCampo(); vigilar(); } });
 
 /* ------------------------------------------------------------------ arranque */
 (async function iniciar() {
-  const falla = txt => { $('#cargandoTxt').textContent = txt; $('#cargando .aro').style.display = 'none'; };
   try { await A.cargarIconos(); } catch (e) { /* sin íconos la app sigue siendo usable */ }
   $$('[data-ico]').forEach(el => el.insertAdjacentHTML('afterbegin', ico(el.dataset.ico)));
   pintarCabecera(); pintarBotonPlay();
-  try { S.malla = await (await fetch('/api/malla')).json(); } catch (e) { return falla('No se pudo conectar con el servidor de Qasa.'); }
-  if (!S.malla.api || S.malla.api < 5) return falla('El servidor de Qasa que está abierto es de una versión anterior. Ciérralo con Ctrl+C y vuelve a abrirlo con: python app/servidor.py');
-  const quiere = Q.get('sector') || guardado.sector || 'Carpa';
-  S.bienvenida = !guardado.sector && !Q.has('sector') && !Q.has('quieto') && S.vista === 'chacra';
-  S.sector = Math.max(0, S.malla.sectores.findIndex(s => s.nombre.toLowerCase() === quiere.toLowerCase()));
+  try { S.malla = await (await fetch('/api/malla')).json(); } catch (e) { S.malla = null; return fallaEspera('No se pudo conectar con el servidor de Qasa. Ábrelo con: python app/servidor.py'); }
+  if (!S.malla.api || S.malla.api < 8) return (S.malla = null, fallaEspera('El servidor de Qasa que está abierto es de una versión anterior. Ciérralo con Ctrl+C y vuelve a abrirlo con: python app/servidor.py'));
+  /* La vista del municipio solo abre con su código (guardado en este equipo o en el enlace); si falta, se pide. */
+  const quiereMuni = Q.get('vista') === 'muni';
+  if (MUNI.clave) MUNI.ok = await comprobarClave(MUNI.clave);
+  if (quiereMuni && MUNI.ok) S.vista = 'muni';
   if (!S.malla.perfiles[S.perfil]) S.perfil = 'papa';
+  /* Sin chacra elegida se abre en un sector de valle donde se siembra papa; quien cría alpacas u ovejas, en uno de puna. */
+  const quiere = Q.get('sector') || guardado.sector || (S.malla.perfiles[S.perfil].tipo === 'ganado' ? SECTOR_PUNA : SECTOR_VALLE);
+  S.bienvenida = Q.get('modal') === 'bienvenida' || (!guardado.sector && !Q.has('sector') && !Q.has('quieto') && !quiereMuni);
+  S.sector = Math.max(0, S.malla.sectores.findIndex(s => s.nombre.toLowerCase() === quiere.toLowerCase()));
   if (!perfilActual().fases.some(f => f.clave === S.fase)) S.fase = perfilActual().fases[0].clave;
   MAPA.iniciar($('#mapa'), S.malla, alTocarMapa);
   requestAnimationFrame(avanzar);
+  if (S.bienvenida) abrirBienvenida(true);           // la primera vez se elige la chacra mientras el servidor prepara el pronóstico
   await cargarDatos();
   if (!S.datos) return;
   if (Q.has('fila')) await elegirPunto(+Q.get('fila'), +Q.get('columna'));
   else if (guardado.punto && !Q.has('sector')) await elegirPunto(guardado.punto[0], guardado.punto[1]);
   const m = Q.get('modal'), anexo = Q.get('anexo');
-  if (S.bienvenida) hojaSector();
-  else if (m === 'info') hojaInfo(); else if (m === 'sector') hojaSector(); else if (m === 'perfil') hojaPerfil(); else if (m === 'escalar') hojaEscalar();
-  else if (Q.get('abrir') === 'porque') hojaPorque();
+  if (S.bienvenida) { /* la bienvenida ya está abierta */ }
+  else if (m === 'info') hojaInfo(); else if (m === 'sector') abrirBienvenida(false); else if (m === 'perfil') hojaPerfil();
+  else if (quiereMuni && !MUNI.ok) hojaMuni();
   else if (anexo && S.vista === 'muni') { const i = S.malla.sectores.findIndex(s => s.nombre.toLowerCase() === anexo.toLowerCase()); if (i >= 0) hojaAnexo(i); }
 })();

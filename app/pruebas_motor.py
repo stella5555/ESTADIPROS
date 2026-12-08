@@ -7,12 +7,14 @@ Arma noches sintéticas, de templadas a muy frías y de secas a húmedas, y revi
   1. el SMS cabe en un solo mensaje (160 caracteres del alfabeto GSM) en los 49 sectores, todos los perfiles y los 3 colores;
   2. el plan de acción sale solo con ámbar o rojo, y un "Ya lo hice" se guarda, se lee y se puede desmarcar;
   3. las horas de riesgo, las horas bajo 0 °C y el tipo de helada son coherentes con el semáforo;
-  4. la caché en disco del GFS: se guarda cada descarga y, si Open-Meteo falla, se usa la última con su fecha;
+  4. la caché en disco del GFS: se guarda cada descarga y, si Open-Meteo falla, se usa la última con su fecha; y el
+     pronóstico ya calculado también queda en disco, para abrir al instante sin pasar el modelo otra vez;
   5. la rancha de la papa: la tabla de unidades de tizón se lee como está en la fuente, la regla de fumigar se cumple
      cuando toca y el SMS cabe en un solo mensaje.
 """
 import sys
 import tempfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -92,6 +94,7 @@ def revisar():
     print('"Ya lo hice": se guarda, se desmarca y rechaza prácticas de otro plan')
     revisar_cache()
     revisar_rancha()
+    revisar_usos()
     print("Todo en orden.")
 
 
@@ -100,22 +103,25 @@ def revisar_cache():
     import pronostico as P
 
     class ModeloFalso:                                          # lo mínimo que obtener() le pide al modelo
-        veces = 0
+        veces = 0; nombre = "modelo falso"
         def margen(self): return 0
-        def predecir(self, X, t): ModeloFalso.veces += 1; return np.zeros((len(t), 70, 35, 4), np.float32), t
+        def predecir(self, X, t, margen=0): ModeloFalso.veces += 1; return np.zeros((len(t), 70, 35, 4), np.float32), t
         def gfs_a_3km(self, X): return np.zeros((len(X), 70, 35, 4), np.float32)
 
-    X = np.ones((6, 17, 13, 4), np.float32); t = np.array([f"20261207{h:02d}" for h in range(6)]); red = {"ok": True, "pedidos": 0}
+    reloj = {"t": datetime(2026, 12, 7, 18, 0, 0)}              # la hora la pone la prueba: dos descargas nunca caen en el mismo segundo
+    # Open-Meteo simulado: de 14 horas atrás a 48 adelante, como se le pide.
+    t = np.array([f"{reloj['t'] + timedelta(hours=h):%Y%m%d%H}" for h in range(-14, 48)]); X = np.ones((len(t), 17, 13, 4), np.float32)
+    red = {"ok": True, "pedidos": 0}
 
     def open_meteo(**_):
         red["pedidos"] += 1
         if not red["ok"]: raise ConnectionError("sin internet")
         return X, t
 
-    original = (P.get_gfs_forecast, P.CACHE)
+    original = (P.get_gfs_forecast, P.CACHE, P._ahora)
     try:
         with tempfile.TemporaryDirectory() as carpeta:
-            P.get_gfs_forecast, P.CACHE = open_meteo, Path(carpeta) / "cache"
+            P.get_gfs_forecast, P.CACHE, P._ahora = open_meteo, Path(carpeta) / "cache", lambda: reloj["t"]
             red["ok"] = False
             try:
                 P.gfs_vivo(48, 14); raise AssertionError("sin red y sin copia guardada debe avisar, no inventar un pronóstico")
@@ -127,18 +133,31 @@ def revisar_cache():
             assert P.leer_copia()[2] == a["descargado"]
             pedidos = red["pedidos"]; P.gfs_vivo(48, 14)        # copia reciente: no se vuelve a pedir a la API
             assert red["pedidos"] == pedidos
+            P.gfs_vivo(96, 14)                                  # pero si se piden más horas de las que trae, sí se pide otra vez
+            assert red["pedidos"] == pedidos + 1
+            # Lo calculado también queda en disco con la huella del modelo: con eso la app abre al instante la próxima vez.
+            g = P.leer_hecho(None, "modelo falso")
+            assert g is not None and g["descargado"] == a["descargado"] and g["Y"].shape == a["Y"].shape and np.array_equal(g["times"], t)
+            assert P.leer_hecho(None, "otro modelo") is None                   # lo calculó otro modelo: no vale
+            a2 = P.obtener(ModeloFalso(), horas=48)                            # misma descarga y mismo modelo: no se calcula otra vez
+            assert ModeloFalso.veces == 1 and a2["descargado"] == a["descargado"] and a2["sin_red"] is None
             red["ok"] = False
             b = P.obtener(ModeloFalso(), horas=48, refresco_h=0, anterior=a)   # red caída: la copia, con su fecha
             assert b["sin_red"] and "sin internet" in b["sin_red"] and b["descargado"] == a["descargado"]
             assert np.array_equal(b["X"], X) and ModeloFalso.veces == 1        # misma copia: el modelo no se pasa otra vez
-            c = P.obtener(ModeloFalso(), horas=48, refresco_h=0)               # sin "anterior" se calcula con la copia
-            assert c["sin_red"] and ModeloFalso.veces == 2 and np.array_equal(c["times"], t)
-            red["ok"] = True
-            d = P.obtener(ModeloFalso(), horas=48, refresco_h=0, anterior=b)   # vuelve la red: descarga nueva
-            assert d["sin_red"] is None and d["descargado"] >= a["descargado"] and ModeloFalso.veces == 3
+            c = P.obtener(ModeloFalso(), horas=48, refresco_h=0)               # sin "anterior" sale de lo guardado, con el aviso de la red
+            assert c["sin_red"] and ModeloFalso.veces == 1 and np.array_equal(c["times"], t)
+            (P.CACHE / "pronostico_vivo.npz").unlink()
+            c2 = P.obtener(ModeloFalso(), horas=48, refresco_h=0)              # y sin nada calculado, se calcula con la copia del GFS
+            assert c2["sin_red"] and ModeloFalso.veces == 2 and np.array_equal(c2["times"], t)
+            red["ok"] = True; reloj["t"] += timedelta(hours=1)
+            d = P.obtener(ModeloFalso(), horas=48, refresco_h=0, anterior=b)   # vuelve la red: descarga nueva y se calcula con ella
+            assert d["sin_red"] is None and d["descargado"] > a["descargado"] and ModeloFalso.veces == 3
+            assert P.leer_hecho(None, "modelo falso")["descargado"] == d["descargado"]
     finally:
-        P.get_gfs_forecast, P.CACHE = original
+        P.get_gfs_forecast, P.CACHE, P._ahora = original
     print("Caché del GFS: se guarda cada descarga; con la red caída se usa la última copia y se dice de cuándo es")
+    print("Pronóstico calculado: queda en disco con la huella del modelo y no se calcula otra vez con la misma descarga")
 
 
 def revisar_rancha():
@@ -234,6 +253,43 @@ def revisar_rancha():
     assert vistos == {"rojo", "ambar", "verde"}, vistos
     print(f"Rancha: {celdas} celdas de la tabla de Fry et al. (1983) leídas como en la fuente; la regla de fumigar y el semáforo, coherentes.")
     print(f"Rancha: ningún SMS pasa de {H.SMS_MAX} caracteres. El más largo tiene {largo}:\n  {peor}")
+
+
+def revisar_usos():
+    """Esta semana en tu chacra: las cinco fichas salen completas, en palabras simples y con la tabla de usos_umbrales.json."""
+    import usos as US
+    lima = [datetime(2024, 7, 28) + timedelta(hours=h) for h in range(72)]
+    dia = lima[0].date(); hora = np.array([x.hour for x in lima])
+    def caso(tmin, viento, rh, perfil="papa", ahora=None):
+        T = tmin + 9 + 9 * np.cos((hora - 15) / 24 * 2 * np.pi)          # mínima hacia las 3 a. m., máxima a las 3 p. m.
+        fs = US.fichas(lima, T, np.full(72, float(rh)), np.full(72, float(viento)), 0.0, dia, ahora=ahora, perfil=perfil)
+        assert [f["id"] for f in sorted(fs, key=lambda f: US.ORDEN.index(f["id"]))] == US.ORDEN, [f["id"] for f in fs]
+        assert [f["peso"] for f in fs] == sorted((f["peso"] for f in fs), reverse=True), "la más relevante va primero"
+        for f in fs:
+            texto = " ".join((f["pregunta"], f["respuesta"], f["hora"], f["detalle"]))
+            assert f["respuesta"] and f["detalle"] and ("a. m." in f["hora"] or "p. m." in f["hora"]), f
+            assert "%" not in texto and "celda" not in texto.lower() and "helada negra" not in texto.lower(), texto
+            assert f["guia"] == US.FICHAS[f["id"]]["guia_orientativa"] and (f["guia"] or f["fuente"]), f
+            assert len(f["respuesta"]) <= 24, f["respuesta"]
+            assert ".." not in texto, texto
+        return {f["id"]: f for f in fs}
+    n = 0
+    for tmin in (-9, -5.5, -3, -0.4, 0.6, 1.5, 4, 9):
+        for viento in (0, 3, 9, 14, 18, 30):
+            for rh in (20, 55, 90):
+                for perfil in ("papa", "maiz", "crias"):
+                    f = caso(tmin, viento, rh, perfil); n += 1
+                    assert not f["quemar"]["respuesta"].lower().startswith("sí"), "quemar rastrojo nunca dice Sí"
+                    assert (f["quemar"]["c"] == "rojo") == (viento >= US.u("quemar", "viento_fuerte_kmh") and rh <= US.u("quemar", "aire_seco_pct"))
+                    assert (f["fumigar"]["c"] == "verde") == (US.u("fumigar", "viento_min_kmh") <= viento <= US.u("fumigar", "viento_max_kmh"))
+                    assert (f["hielo"]["c"] == "rojo") == (tmin <= 0) and (f["hielo"]["c"] == "verde") == (tmin > US.u("hielo", "casi_c"))
+                    assert (f["chuno"]["respuesta"] == "Sí") == (tmin <= US.u("chuno", "helada_fuerte_c") and rh < US.u("chuno", "aire_humedo_pct"))
+                    assert (f["chuno"]["respuesta"] == "No") == (tmin > 0)
+    f = caso(-3, 6, 30, ahora=datetime(2024, 7, 28, 17, 30))               # en vivo y ya casi de noche: las fichas de día miran mañana
+    assert f["fumigar"]["hora"].startswith("Mañana: ") and f["quemar"]["hora"].startswith("Mañana: "), (f["fumigar"]["hora"], f["quemar"]["hora"])
+    assert f["pastear"]["hora"].startswith("Mañana a las "), f["pastear"]["hora"]
+    sin_fuente = [k for k, v in US.FICHAS.items() if v["guia_orientativa"]]
+    print(f"Esta semana en tu chacra: {n} combinaciones, 5 fichas cada una, sin porcentajes; guía orientativa en: {', '.join(sin_fuente)}.")
 
 
 if __name__ == "__main__":

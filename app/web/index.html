@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1026">
 <title>Qasa · Escudo contra Heladas</title>
-<link rel="icon" type="image/svg+xml" href="assets/logo_qasa.svg">
+<link rel="icon" type="image/png" href="assets/icono_qasa.png">
+<link rel="apple-touch-icon" href="assets/icono_qasa.png">
 <link rel="stylesheet" href="tema.css">
 <link rel="stylesheet" href="qasa.css">
 </head>
@@ -14,15 +15,16 @@
 
   <header class="barra">
     <a class="sello" href="./" aria-label="Qasa, escudo contra heladas">
-      <span class="sello-logo" data-ico="copo"><img src="assets/logo_qasa.svg" alt="" onerror="this.remove()"></span>
+      <span class="sello-logo" data-ico="copo"><img src="assets/icono_qasa.png" alt="" width="40" height="40" onerror="this.remove()"></span>
       <span class="sello-txt"><b>Qasa</b><small>Escudo contra heladas</small></span>
     </a>
-    <div class="segmento" id="vista" role="tablist" aria-label="Quién mira">
+    <!-- El conmutador de vistas solo aparece para quien entró con el código del municipio. -->
+    <div class="segmento oculto" id="vista" role="tablist" aria-label="Quién mira">
       <button type="button" data-v="chacra" class="on" role="tab">Mi chacra</button>
       <button type="button" data-v="muni" role="tab">Municipio</button>
     </div>
     <button type="button" id="btnDatos" class="pildora" data-a="datos" title="Cambiar entre el pronóstico de hoy y una noche real de helada" aria-label="Cambiar entre hoy y una noche real de helada"></button>
-    <button type="button" class="pildora solo-ancho" data-a="escalar" data-ico="rejilla"><span>Más usos</span></button>
+    <button type="button" id="btnMuni" class="pildora solo-ancho" data-a="muni-entrar" data-ico="edificio"><span>Soy del municipio</span></button>
     <button type="button" class="redondo solo-ancho" data-a="info" data-ico="ayuda" aria-label="Cómo funciona" title="Cómo funciona"></button>
     <button type="button" class="redondo solo-angosto" data-a="menu" data-ico="menu" aria-label="Más opciones"></button>
   </header>
@@ -36,9 +38,10 @@
 
     <section class="mapa-zona" aria-label="Mapa">
       <div class="mapa-barra">
+        <button type="button" class="redondo solo-chacra solo-angosto" data-p="alerta" data-ico="izq" aria-label="Volver a mi chacra" title="Volver a mi chacra"></button>
         <div class="segmento chico" id="fuente" role="group" aria-label="Qué pronóstico se dibuja">
-          <button type="button" data-f="qasa" class="on" title="Nuestro modelo, celdas de 3 km">Qasa · 3 km</button>
-          <button type="button" data-f="gfs" title="El pronóstico global solo, celdas de 27 km">Global · 27 km</button>
+          <button type="button" data-f="qasa" class="on" title="Nuestro modelo, cuadros de 3 km">Qasa · 3 km</button>
+          <button type="button" data-f="gfs" title="El pronóstico global solo, cuadros de 27 km">Global · 27 km</button>
         </div>
         <button type="button" id="btnZoom" class="boton chico" data-a="zoom"></button>
       </div>
@@ -61,7 +64,20 @@
   <nav id="nav" class="nav" aria-label="Secciones"></nav>
 </div>
 
-<div id="cargando" class="cargando"><div class="aro"></div><p id="cargandoTxt">Leyendo el pronóstico de esta noche…</p></div>
+<!-- Pantalla de espera: mientras el servidor prepara el pronóstico se ve el relieve pasar de 27 km a 3 km y en qué paso va. -->
+<div id="cargando" class="cargando" role="status">
+  <div class="espera-mapa oculto" aria-hidden="true">
+    <canvas id="esperaGrueso"></canvas><canvas id="esperaFino"></canvas><i class="espera-barrido"></i>
+    <span class="espera-3">Qasa · 3 km</span><span class="espera-27">Global · 27 km</span>
+  </div>
+  <div class="aro"></div>
+  <p id="cargandoTxt">Preparando el pronóstico de esta noche…</p>
+  <ol id="cargandoPasos" class="espera-pasos"></ol>
+  <p id="cargandoNota" class="nota"></p>
+  <button type="button" id="cargandoOtraVez" class="boton primario oculto" data-a="reintentar">Intentar otra vez</button>
+</div>
+<!-- Bienvenida: «¿Dónde está tu chacra?» y «¿Qué siembras o crías?». Se guarda en este equipo, sin cuenta ni contraseña. -->
+<div id="bienvenida" class="bienvenida oculto" role="dialog" aria-modal="true" aria-labelledby="bTitulo"></div>
 <div id="modal" class="modal oculto" role="dialog" aria-modal="true"><div class="hoja" id="hoja"></div></div>
 <div id="aviso" class="aviso oculto" role="status"></div>
 

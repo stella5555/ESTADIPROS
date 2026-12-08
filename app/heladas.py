@@ -409,17 +409,37 @@ def explicar(e, dem, sector):
 # ---------------------------------------------------------------------------
 # Reportes de los usuarios: arman el mapa de daños del municipio y calibran el margen (no el modelo)
 # ---------------------------------------------------------------------------
-CAMPOS = ["registrado", "noche", "sector", "provincia", "perfil", "fase", "hubo_helada", "dano", "comentario", "tmin_modelo", "color", "origen"]
+# Reporte ampliado (sin cuentas y sin DNI): a qué anexo o caserío corresponde, cuántas familias, qué se perdió y, solo si la
+# persona acepta que el municipio la contacte, un teléfono. El teléfono nunca se entrega a la vista del agricultor.
+CAMPOS = ["registrado", "noche", "sector", "provincia", "perfil", "fase", "hubo_helada", "dano", "comentario", "tmin_modelo", "color", "origen",
+          "anexo", "familias", "perdida", "crias_perdidas", "telefono", "acepta_contacto"]
+PERDIDAS = {"poco": "poco", "mitad": "la mitad", "casi_todo": "casi todo"}
 
 
-def guardar_reporte(e, noche, hubo_helada, dano, comentario="", origen="usuario", ruta=REPORTES):
+def _al_dia(ruta, campos):
+    """Si el archivo se creó con una versión anterior (menos columnas), se vuelve a escribir con las de ahora, sin perder filas."""
+    with open(ruta, encoding="utf-8", newline="") as f:
+        lector = csv.DictReader(f); filas = list(lector)
+        if lector.fieldnames == campos: return
+    tmp = ruta.with_name(ruta.name + ".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=campos, extrasaction="ignore"); w.writeheader()
+        for r in filas: w.writerow({c: r.get(c, "") or "" for c in campos})
+    os.replace(tmp, ruta)
+
+
+def guardar_reporte(e, noche, hubo_helada, dano, comentario="", origen="usuario", ruta=REPORTES,
+                    anexo="", familias="", perdida="", crias_perdidas="", telefono="", acepta_contacto=False):
     ruta = Path(ruta); ruta.parent.mkdir(parents=True, exist_ok=True); nuevo = not ruta.exists()
+    if not nuevo: _al_dia(ruta, CAMPOS)
+    extra = dict(anexo=anexo or e["sector"], familias=familias, perdida=perdida if perdida in PERDIDAS else "", crias_perdidas=crias_perdidas,
+                 telefono=telefono if acepta_contacto else "", acepta_contacto="sí" if acepta_contacto and telefono else "")
     with open(ruta, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CAMPOS)
         if nuevo: w.writeheader()
         w.writerow(dict(registrado=datetime.now().strftime("%Y-%m-%d %H:%M"), noche=str(noche), sector=e["sector"], provincia=e["provincia"],
                         perfil=e["perfil"], fase=e["fase"], hubo_helada=hubo_helada, dano=dano, comentario=comentario.replace("\n", " "),
-                        tmin_modelo=round(e["tmin"], 1), color=e["color"], origen=origen))
+                        tmin_modelo=round(e["tmin"], 1), color=e["color"], origen=origen, **extra))
 
 
 def leer_reportes(ruta=REPORTES):
@@ -454,6 +474,30 @@ def leer_acciones(ruta=None):
     with open(ruta, encoding="utf-8") as f:
         ultimo = {(r["noche"], r["sector"], r["perfil"], r["accion"]): r for r in csv.DictReader(f)}
     return sorted((r for r in ultimo.values() if r["hecho"] == "sí"), key=lambda r: r["registrado"])
+
+
+# "Ayuda enviada": lo marca el municipio (con su código de acceso) para un anexo y una noche. El agricultor de ese anexo lo ve
+# en su pantalla. Es una bitácora como la de las prácticas: la última fila de cada anexo manda.
+AYUDAS = SALIDAS / "ayudas.csv"
+CAMPOS_AYUDA = ["registrado", "noche", "sector", "ayuda", "enviada", "origen"]
+
+
+def guardar_ayuda(noche, sector, ayuda, enviada=True, origen="municipio", ruta=None):
+    ruta = Path(ruta or AYUDAS); ruta.parent.mkdir(parents=True, exist_ok=True); nuevo = not ruta.exists()
+    with open(ruta, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CAMPOS_AYUDA)
+        if nuevo: w.writeheader()
+        w.writerow(dict(registrado=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), noche=str(noche), sector=sector,
+                        ayuda=" ".join(str(ayuda).split())[:160], enviada="sí" if enviada else "no", origen=origen))
+
+
+def leer_ayudas(ruta=None):
+    """Los anexos a los que el municipio ya envió ayuda, del más antiguo al más reciente."""
+    ruta = Path(ruta or AYUDAS)
+    if not ruta.exists(): return []
+    with open(ruta, encoding="utf-8") as f:
+        ultimo = {(r["noche"], r["sector"]): r for r in csv.DictReader(f)}
+    return sorted((r for r in ultimo.values() if r["enviada"] == "sí"), key=lambda r: r["registrado"])
 
 
 def margen_sugerido(reportes, critico=-1.0, minimo=5):

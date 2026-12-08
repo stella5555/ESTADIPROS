@@ -71,4 +71,7 @@
   <symbol id="i-sube" viewBox="0 0 24 24"><path d="M12 19V5.500M6.500 11 12 5.500l5.500 5.500"/></symbol>
   <symbol id="i-baja" viewBox="0 0 24 24"><path d="M12 5v13.500M6.500 13l5.500 5.500 5.500-5.500"/></symbol>
   <symbol id="i-igual" viewBox="0 0 24 24"><path d="M5.500 9.500h13M5.500 14.500h13"/></symbol>
+  <!-- Esta semana en tu chacra -->
+  <symbol id="i-fuego" viewBox="0 0 24 24"><path d="M12 2.500c.800 3.200 5.500 5.600 5.500 11a5.500 5.500 0 0 1-11 0c0-2 .900-3.500 2-4.600.300 1.700 1 2.600 2 3C10.200 8.700 10.800 5 12 2.500z"/></symbol>
+  <symbol id="i-camino" viewBox="0 0 24 24"><path d="M8.500 3 4 21M15.500 3 20 21M12 4v3M12 10.500v3M12 17v3"/></symbol>
 </svg>
