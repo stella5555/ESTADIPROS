@@ -36,6 +36,7 @@ CFG = ["E9", "E7", "E8", "E6"]
 OFFS = [-6, -4, -3, -2, -1, 0, 1, 2, 3, 4, 6]
 ROWS, COLS, HS, ANCHO, TAU = slice(2, 15), slice(1, 11), 30.0, 2.0, 60.0
 CORTE_VAL, CORTE_GAP = "2024061600", "2024051600"
+TAU_V = {}   # vida media propia por variable (E37: RH con 30 días, porque la humedad del WRF se separa del GFS mes a mes con la estación seca)
 CACHE = os.path.join(SUBS, "e12_ridges.npz")
 
 tr = np.load(os.path.join(DATA, "train.npz")); te = np.load(os.path.join(DATA, "test.npz")); st = np.load(os.path.join(DATA, "static.npz"))
@@ -109,7 +110,7 @@ def ajustar(trn, objetivo, kind, Xq, hq, Gq, pesos=None, v=None, extra=None, ICq
         K, Kq = np.exp(-D / (ANCHO * med)), np.exp(-Dq / (ANCHO * med))
     # Peso por antigüedad: exp(-edad / TAU) respecto de la última hora del train (junio pesa más, se parece más a julio).
     # Ridge ponderado en forma dual: alfa = W^1/2 (W^1/2 K W^1/2 + lambda I)^-1 W^1/2 y
-    edad = (TS[trn].max() - TS[trn]).total_seconds().values / 86400; w = np.exp(-edad / TAU); s = np.sqrt(w)
+    edad = (TS[trn].max() - TS[trn]).total_seconds().values / 86400; w = np.exp(-edad / TAU_V.get(v, TAU)); s = np.sqrt(w)
     ym = (w[:, None] * An[trn]).sum(0) / w.sum()
     ev, U = np.linalg.eigh(s[:, None] * K * s[None]); KU = (Kq * s[None]) @ U; UtY = U.T @ (s[:, None] * (An[trn] - ym))
 
@@ -178,8 +179,10 @@ def main():
     ap.add_argument("--nombre", default="E12_mezcla")
     ap.add_argument("--pesos", action="store_true")  # ridges con un kernel por variable (pesos de train/e20_ridge_pesos.py, en la carpeta de salidas)
     ap.add_argument("--final", default="")           # carpeta(s, separadas por comas) con las salidas del entrenamiento final y de la segunda ronda (planes final y r2 de e2_train.py)
+    ap.add_argument("--tau-rh", type=float, default=0)   # vida media de los ridges solo para RH (0 = la general, TAU)
     a = ap.parse_args()
     cache = CACHE.replace(".npz", "_w.npz") if a.pesos else CACHE
+    if a.tau_rh: TAU_V[0] = a.tau_rh; cache = cache.replace(".npz", f"_rh{a.tau_rh:g}.npz")
     if a.solo_ridge or a.recalcular or not os.path.exists(cache):
         pes = None
         if a.pesos:
