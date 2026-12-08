@@ -4,6 +4,8 @@
 
 Qasa ("helada" en quechua) le dice al agricultor o ganadero de altura de Áncash si esta noche hiela en su sector y hasta qué hora puede proteger su chacra o sus crías. Con la misma predicción, le dice al municipio a qué sectores mandar ayuda primero.
 
+Además de la alerta de helada, la app responde otras cinco decisiones del mismo agricultor con esa misma predicción: si la noche sirve para hacer chuño, cuándo fumigar, si puede quemar rastrojo, si habrá hielo en la carretera a la feria y con cuánto abrigo salir a pastear.
+
 Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóstico global GFS (celdas de 27 km) en un mapa de 3 km de temperatura, humedad y viento para la Cordillera Blanca.
 
 ![Qasa: la chacra dibujada, la alpaca guía con la orden para el agricultor y el relieve de la Cordillera Blanca en 3D con la helada de la noche](docs/qasa_chacra.png)
@@ -17,9 +19,11 @@ Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóst
 Necesitas Python 3.10 o superior, conexión a internet (la app baja el GFS de Open-Meteo) y unos 3 GB libres en disco (librerías, pesos y data). No hace falta GPU.
 
 ```bash
-# 1. Clonar el repositorio (incluye los pesos del modelo en models/)
+# 1. Clonar el repositorio y copiar los pesos del modelo a models/
 git clone https://github.com/stella5555/ESTADIPROS.git
 cd ESTADIPROS
+#    Los pesos están en Drive (ver "Pesos del modelo", más abajo):
+#    baja los 32 archivos .pt y déjalos sueltos dentro de models/
 
 # 2. Instalar las librerías
 python -m venv .venv
@@ -35,7 +39,21 @@ unzip hackathon-ia-pucp-2026.zip -d data/
 python app/servidor.py
 ```
 
-La terminal dice `Qasa está en http://localhost:8000` y la app se abre sola en el navegador. El primer arranque tarda cerca de un minuto, porque la app ajusta las regresiones ridge con `train.npz` y baja el GFS. Las dos cosas quedan en caché y después carga en pocos segundos. Un pronóstico de 24 horas tarda unos 7 segundos en la CPU de una laptop.
+La terminal dice `Qasa está en http://localhost:8000` y la app se abre sola en el navegador. El primer arranque tarda cerca de un minuto, porque la app ajusta las regresiones ridge con `train.npz` y baja el GFS. Las dos cosas quedan en caché y después carga en pocos segundos. Un pronóstico de 24 horas tarda unos 23 segundos en la CPU de una laptop.
+
+### Pesos del modelo
+
+Las 32 redes pesan 563 MB en total. Como pasan de 100 MB, están en Drive y no en el repositorio:
+
+**[PENDIENTE: link de Drive]**
+
+| Qué bajar | Cuántos | Dónde ponerlos |
+|---|---|---|
+| `E6Afull_s0.pt` … `E9Afull_s2.pt` (redes A: E6, E7, E8 y E9, semillas 0 a 2) | 12 | `models/` |
+| `E6Pfull_s0.pt` … `E9Pfull_s1.pt` (redes P: semillas 0 y 1) | 8 | `models/` |
+| `E6Qfull_s0.pt` … `E9Qfull_s2.pt` (redes Q: semillas 0 a 2) | 12 | `models/` |
+
+Los archivos van sueltos en `models/`, sin subcarpetas, al lado de `modelo_final.json`. Ese archivo ya viene en el repositorio y dice qué redes se cargan y con qué pesos se mezclan. Si Drive te los entrega en un `.zip`, descomprímelo y mueve los `.pt` a `models/`.
 
 Sobre el paso 3:
 
@@ -48,6 +66,7 @@ Si algo no sale:
 | Qué ves | Qué hacer |
 |---|---|
 | Un error que menciona `static.npz` o `train.npz` | Falta la data en `data/` (paso 3) |
+| Un error que menciona un archivo `.pt` | Faltan los pesos en `models/` (paso 1) |
 | "No se pudo leer el pronóstico" en la pantalla | Revisa la conexión a internet y recarga la página |
 | El puerto 8000 está ocupado | `python app/servidor.py --puerto 8010` |
 | PowerShell no deja activar el entorno | Sáltate la activación: `.venv\Scripts\python -m pip install -r requirements.txt` y luego `.venv\Scripts\python app\servidor.py` |
@@ -76,9 +95,23 @@ Un recorrido de dos minutos:
 5. **¿Por qué en mi chacra?** muestra la altura de tu chacra y las dos cifras lado a lado: la del pronóstico global de 27 km y la de Qasa a 3 km. El botón **Qasa · 3 km / Global · 27 km** hace la misma comparación sobre el relieve.
 6. **Costo** responde "¿me conviene proteger?": pones cuánto te cuesta proteger y cuánto perderías.
 7. **¿Heló?** guarda tu reporte de la mañana siguiente. Pasa a **Municipio** y lo verás ahí.
-8. **Más usos** muestra la misma celda con otros perfiles (chuño, guías de montaña, transporte, quemas y fumigación), y **?** explica cómo funciona, cuánto acierta el modelo y sus límites.
+8. **Esta semana en tu chacra** responde otras cinco decisiones del mismo agricultor (ver la tabla de abajo), y **?** explica cómo funciona, cuánto acierta el modelo y sus límites.
 
 El relieve se gira arrastrando y se acerca con la rueda o con dos dedos.
+
+### Cinco decisiones más del mismo agricultor
+
+No son usuarios nuevos: es el mismo agricultor o ganadero en otro momento de su semana. Las cinco respuestas salen de la misma predicción del modelo para su zona de 3 km.
+
+| Decisión | Qué usa del modelo |
+|---|---|
+| ¿Buena noche para hacer chuño? | Temperatura mínima de la noche y humedad |
+| ¿Cuándo fumigar? | Viento hora por hora durante el día |
+| ¿Puedo quemar rastrojo? | Viento y humedad durante el día (la app nunca responde "sí") |
+| ¿Habrá hielo en la carretera a la feria? | Temperatura de la noche y la madrugada |
+| ¿Con cuánto abrigo salgo a pastear? | Sensación térmica de la madrugada (temperatura y viento) |
+
+Los umbrales están en [app/datos/usos_umbrales.json](app/datos/usos_umbrales.json). Cada uno lleva su fuente; cuando no hay una fuente verificada, la respuesta lleva en pantalla la etiqueta **Guía orientativa**. El modelo es el mismo: solo cambia la tabla de umbrales.
 
 ## Cómo usa el modelo
 
@@ -86,7 +119,7 @@ El relieve se gira arrastrando y se acerca con la rueda o con dos dedos.
 GFS de Open-Meteo (17×13, 27 km)          app/gfs_forecast.py, app/pronostico.py
         │
         ▼
-Modelo de Kaggle (20 redes + 3 ridges)    app/modelo_final.py, pesos en models/
+Modelo de Kaggle (32 redes + 6 ridges)    app/modelo_final.py, pesos en models/
         │   mapa de 3 km: RH, T, U, V por hora
         ▼
 Capa de decisión                          app/heladas.py
@@ -96,25 +129,51 @@ Capa de decisión                          app/heladas.py
 App                                       app/servidor.py + app/web/ (HTML y JavaScript, sin librerías)
 ```
 
-- El modelo es **el mismo de la submission de Kaggle**: mismas redes, mismos ridges y mismos pesos de mezcla. Con el GFS de julio de 2024, la app devuelve la misma predicción que la submission (diferencia máxima de 0.0001).
+- El modelo es **el mismo de la submission de Kaggle**: mismas redes, mismos ridges y mismos pesos de mezcla. Lo comprobamos con el GFS del test (julio de 2024): la app devuelve la misma predicción que la submission E32 en las 264 horas que evalúa Kaggle (diferencia máxima de 0.0006, por redondeo).
 - El GFS de Open-Meteo es solo la **entrada** del modelo. El modelo se entrenó únicamente con la data oficial y no se reentrena con los reportes de los usuarios: esos reportes arman el mapa de daños del municipio y servirán para ajustar el margen de la alerta (ese ajuste todavía no es automático).
 
 ## El modelo
 
-[PENDIENTE: actualizar esta sección, el diagrama de arriba y `models/` cuando se congele el modelo final. Hoy describen E13, que es el modelo que carga la app. El último envío a Kaggle es E15, con 0.50810 en el leaderboard público.]
+El modelo se entrenó solo con la data oficial de la competencia (`train.npz`, `test.npz` sin etiquetas y `static.npz`). Mezcla dos familias que se equivocan en cosas distintas:
+
+- **Redes convolucionales (32).** Cada red lee el GFS de varias horas alrededor de la hora que predice, lo lleva a la malla de 3 km y lo refina con el relieve oficial (altura, pendiente y orientación) y la hora del día. No predice la variable completa, sino la corrección sobre el GFS interpolado. Hay 4 configuraciones (3 con decodificador residual y 1 U-Net) y 3 tandas: A (12 redes), P (8) y Q (12). Las tandas P y Q son "alumnas": aprenden también del GFS de julio, usando como etiqueta la predicción de los modelos anteriores, nunca un dato externo.
+- **Regresión ridge con kernel (6).** Es el downscaling estadístico clásico, con más peso a las semanas recientes del train.
+- **Un modelo aparte para las 00 UTC.** El modelo regional de 3 km arranca cada día a esa hora desde el GFS, y un ridge dedicado acierta ahí mucho más que la mezcla general.
+
+Las piezas se mezclan con un peso distinto para cada variable (RH, T, U, V). Los pesos se eligieron en validación con corte temporal, nunca con el leaderboard. El modelo final, **E32**, es el promedio de dos de esas mezclas (E19 y E31).
 
 | | |
 |---|---|
-| Arquitectura | 20 redes convolucionales (3 variantes residuales y 1 U-Net, 5 semillas cada una) + 2 regresiones ridge con kernel, mezcladas con un peso por variable, + 1 ridge dedicado a las 00 UTC, la hora en que el modelo regional arranca desde el GFS |
-| Score público en Kaggle | 0.49826 (la versión anterior, E11, sacó 0.48975) |
-| Score en nuestra validación (16 al 30 de junio de 2024) | 0.3954 (0.4005 en las horas que evalúa Kaggle) |
-| Tamaño | 83 millones de parámetros, 332 MB en 20 archivos |
+| Modelo que carga la app | **E32** · receta en `models/modelo_final.json` |
+| Score público en Kaggle | **0.51058** (el starter saca 0.428) |
+| Score en nuestra validación (16 al 30 de junio de 2024) | 0.4122 (0.4168 en las horas que evalúa Kaggle). El starter saca 0.338 |
+| Tamaño | 141 millones de parámetros, 563 MB en 32 archivos |
+| Inferencia | 24 horas de pronóstico en unos 23 segundos, en la CPU de una laptop (8 hilos, sin GPU) |
 
-En la validación, sobre 3,000 m, la mínima de la noche del modelo se equivoca en promedio 0.9 °C; la del GFS solo, 3.3 °C.
+Nuestra segunda submission final es **E39** (público **0.51118**): la misma cadena con 24 redes más y, en los ridges de la humedad, más peso a las semanas recientes. La app se queda con E32, que es la que comprobamos de punta a punta dentro del producto.
 
-### Reproducir la submission
+La validación local es más exigente que el leaderboard: se entrena hasta el 15 de junio y se mide del 16 al 30 de junio. También medimos a un mes de distancia (entrenar hasta el 15 de mayo), porque el test es julio.
 
-[train/submission_notebook.ipynb](train/submission_notebook.ipynb) entrena todo de principio a fin solo con la data oficial y genera el `submission.csv`. Tarda unas 2.5 horas en la GPU T4 de Kaggle: agrega la competencia como *Input*, elige *GPU T4* y activa *Internet*.
+### Heladas detectadas: Qasa frente al GFS
+
+Medido en las 14 noches de la validación (15 al 29 de junio de 2024), que el modelo no vio al entrenar, en la zona agrícola y ganadera (2,500 a 4,800 m). Una helada es una celda de 3 km cuya mínima de la noche llega a 0 °C o menos. La referencia es el mapa de 3 km de la data oficial, no una estación en el campo.
+
+| | GFS solo | Qasa |
+|---|---|---|
+| Heladas detectadas | 36 % | **65 %** |
+| Falsas alarmas (de cada 100 avisos) | 70 | **19** |
+| Error de la mínima de la noche | 3.2 °C | **0.8 °C** |
+
+Si se avisa con 1 °C de margen, Qasa detecta el 93 % de las heladas, con 44 falsas alarmas de cada 100 avisos. El detalle por franja de altura está en [docs/TABLA_HELADAS.md](docs/TABLA_HELADAS.md) y se repite con `python train/e40_heladas.py`.
+
+### Reproducir las submissions
+
+[train/submission_notebook.ipynb](train/submission_notebook.ipynb) entrena todo de principio a fin solo con la data oficial y genera los dos archivos: `submission.csv` (E39) y `submission_producto.csv` (E32, el de la app).
+
+- **En Kaggle:** agrega la competencia `hackathon-ia-pucp-2026` como *Input*, elige *GPU T4* y activa *Internet*.
+- **Tiempo:** unas 13 horas de GPU para las redes y 2.5 horas de CPU para los ridges y las mezclas. Como una sesión de Kaggle dura 12 horas como máximo, el notebook se puede correr por partes: cada red que ya tiene su resultado se salta.
+- **Prueba rápida:** con la variable de entorno `RAPIDO=1` corre la cadena completa en CPU en unos 45 minutos, con redes chicas. Sirve para comprobar que todo funciona; ese resultado no se envía.
+- En GPU, el resultado puede cambiar en el cuarto decimal de una corrida a otra.
 
 El historial de experimentos, con el score local y el público de cada uno, está en [EXPERIMENTOS.md](EXPERIMENTOS.md).
 
@@ -128,14 +187,17 @@ El historial de experimentos, con el score local y el público de cada uno, est�
 ├── docs/                        ← capturas de la app, guion del video y checklist de entrega
 ├── data/                        ← data oficial de Kaggle (no se sube)
 ├── train/
-│   ├── submission_notebook.ipynb   ← notebook reproducible de la submission
+│   ├── submission_notebook.ipynb   ← notebook reproducible de las dos submissions finales
 │   ├── e2_train.py                 ← redes
-│   ├── e11_ridge.py                ← ridges y mezcla
+│   ├── e20_ridge_pesos.py          ← kernels de los ridges
+│   ├── e12_mezcla.py               ← ridges y mezcla por variable
 │   ├── e13_hora0.py                ← modelo dedicado a las 00 UTC
+│   ├── e40_heladas.py              ← tabla de heladas detectadas (Qasa frente al GFS)
 │   └── starter_notebook.ipynb      ← starter de la plantilla
 ├── models/
-│   ├── modelo_E13.json          ← qué redes y ridges se mezclan, y con qué pesos
-│   └── E{6,7,8,9}full_s{0..4}.pt   ← pesos de las 20 redes
+│   ├── modelo_final.json        ← el modelo de la app (E32): promedia modelo_E19.json y modelo_E31.json
+│   ├── modelo_E19.json, modelo_E31.json   ← qué redes y ridges se mezclan, y con qué pesos
+│   └── E{6,7,8,9}{A,P,Q}full_s*.pt   ← pesos de las 32 redes (se bajan de Drive)
 └── app/
     ├── servidor.py              ← servidor local de la app (solo biblioteca estándar de Python)
     ├── web/                     ← la interfaz: chacra viva, relieve 3D y vista del municipio
@@ -143,14 +205,16 @@ El historial de experimentos, con el score local y el público de cada uno, est�
     ├── pronostico.py            ← GFS en vivo o de una fecha pasada, con caché
     ├── heladas.py               ← umbrales, probabilidad, semáforo y mensajes
     ├── calibrar.py              ← mide el error de la mínima nocturna en la validación
-    └── datos/                   ← sectores, plantillas de mensajes y calibración
+    └── datos/                   ← sectores, plantillas de mensajes, calibración y umbrales de las cinco decisiones (usos_umbrales.json)
 ```
 
 ## Límites que conviene saber
 
 - El modelo predice la temperatura del aire a 2 m en celdas de 3 km. Sobre la hoja puede hacer más frío, y por eso el umbral lleva un margen.
 - Se entrenó con datos de febrero a junio de 2024 y solo cubre la Cordillera Blanca. Fuera de esos meses esperamos más error, y la app lo avisa en modo en vivo.
-- Los umbrales de papa y maíz vienen de la FAO (tabla 4.5 de *Frost Protection*). El de las crías es provisional y los de "Más usos" son ilustrativos.
+- Los umbrales de papa y maíz vienen de la FAO (tabla 4.5 de *Frost Protection*). El de las crías es provisional. Los de las otras cinco decisiones llevan su fuente en `app/datos/usos_umbrales.json`; los que no tienen una fuente verificada son supuestos del equipo y la app los muestra como "Guía orientativa".
+- El viento (U y V) es lo que el modelo predice con más error, así que la sensación térmica de las crías es menos confiable que la temperatura.
+- Los aciertos se midieron contra el mapa de 3 km de la data oficial, que es una simulación, no contra estaciones en el campo.
 - Las plantillas en quechua ancashino están en borrador, a la espera de la revisión de un hablante.
 - Todavía no lo probamos con agricultores ni con un municipio.
 
