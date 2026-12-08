@@ -534,9 +534,40 @@ def kaggle_plan_r3():
     print('LISTO', flush=True)
 
 
+def kaggle_plan_r4(horas=4.75):
+    """Cuarta corrida (8 dic, madrugada): solo más semillas, con todo el train, de las recetas que ya están en la mezcla E34
+    (W: maestras con weight decay 0.2 · R: alumnas de E23 con weight decay 0.2 · Q: alumnas de E23), cada una cortada en la época
+    que eligió su validación en 'r2' y 'r3'. No cambia los pesos de la mezcla ni su validación: solo promedia más redes en el test.
+    Va por rondas (W, R, Q con la semilla 3, luego la 4, ...) y deja de lanzar redes al pasar el límite de horas."""
+    import subprocess, sys, time
+    t0 = time.time(); run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
+    mn, _ = FINAL['maestra']; m = glob.glob(f'/kaggle/input/**/{mn}_test.npy', recursive=True)
+    if not m: raise SystemExit(f'ABORTA: no encuentro la maestra {mn}_test.npy en /kaggle/input')
+    maestra = os.path.join(os.path.dirname(m[0]), mn); print('maestra:', maestra, flush=True)
+    humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + (('--limit', '48', '--width', '16') if humo else ())
+    cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
+           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),
+           'E9': ('--arch', 'res', '--offs=-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12'),
+           'E6': ('--arch', 'unet', '--lr', '4e-4')}
+    base = ('--epochs', '30', '--wd', '0.05', '--drop', '0.1', '--target', 'res')
+    receta = {'W': (('--wd', '0.2'), {'E7': 19, 'E8': 20, 'E9': 22, 'E6': 20}),
+              'R': (('--wd', '0.2', '--pw', '0.5', '--pseudo', maestra), {'E7': 29, 'E8': 30, 'E9': 30, 'E6': 30}),
+              'Q': (('--pw', '0.5', '--pseudo', maestra), {'E7': 28, 'E8': 30, 'E9': 28, 'E6': 30})}
+    rondas = [('W', 3), ('R', 3), ('Q', 3), ('W', 4), ('R', 4), ('Q', 4), ('W', 5), ('W', 6), ('R', 5), ('Q', 5)]
+    hechas = 0
+    for letra, sd in rondas:
+        mas, ep = receta[letra]
+        for k in FINAL['cfgs'].split(','):
+            if time.time() - t0 > horas * 3600: break
+            run(*base, *cfg[k], *extra, *mas, '--stop', '1' if humo else str(ep[k]), '--full', '--seed', str(sd), '--name', f'{k}{letra}full_s{sd}')
+            hechas += 1; print('r4', f'{k}{letra}full_s{sd}', 'lista ·', hechas, 'redes ·', round((time.time() - t0) / 60), 'min', flush=True)
+    for f in glob.glob(os.path.join(SUBS, '*.csv')): os.remove(f)
+    print('LISTO', hechas, 'redes', flush=True)
+
+
 PLAN = 'v7'   # plan que corre en Kaggle cuando el script se lanza sin argumentos
 
 if __name__ == '__main__':
     import sys
-    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'v12': kaggle_plan_v12, 'final': kaggle_plan_final, 'r2': kaggle_plan_r2, 'r3': kaggle_plan_r3}.get(PLAN, kaggle_plan)()
+    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'v12': kaggle_plan_v12, 'final': kaggle_plan_final, 'r2': kaggle_plan_r2, 'r3': kaggle_plan_r3, 'r4': kaggle_plan_r4}.get(PLAN, kaggle_plan)()
     else: main()
