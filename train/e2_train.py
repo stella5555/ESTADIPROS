@@ -534,7 +534,7 @@ def kaggle_plan_r3():
     print('LISTO', flush=True)
 
 
-def kaggle_plan_r4(horas=4.75):
+def kaggle_plan_r4(horas=7.0):
     """Cuarta corrida (8 dic, madrugada): solo más semillas, con todo el train, de las recetas que ya están en la mezcla E34
     (W: maestras con weight decay 0.2 · R: alumnas de E23 con weight decay 0.2 · Q: alumnas de E23), cada una cortada en la época
     que eligió su validación en 'r2' y 'r3'. No cambia los pesos de la mezcla ni su validación: solo promedia más redes en el test.
@@ -553,7 +553,7 @@ def kaggle_plan_r4(horas=4.75):
     receta = {'W': (('--wd', '0.2'), {'E7': 19, 'E8': 20, 'E9': 22, 'E6': 20}),
               'R': (('--wd', '0.2', '--pw', '0.5', '--pseudo', maestra), {'E7': 29, 'E8': 30, 'E9': 30, 'E6': 30}),
               'Q': (('--pw', '0.5', '--pseudo', maestra), {'E7': 28, 'E8': 30, 'E9': 28, 'E6': 30})}
-    rondas = [('W', 3), ('R', 3), ('Q', 3), ('W', 4), ('R', 4), ('Q', 4), ('W', 5), ('W', 6), ('R', 5), ('Q', 5)]
+    rondas = [('W', 3), ('R', 3), ('Q', 3), ('W', 4), ('R', 4), ('Q', 4), ('W', 5), ('W', 6), ('R', 5), ('Q', 5), ('W', 7)]
     hechas = 0
     for letra, sd in rondas:
         mas, ep = receta[letra]
