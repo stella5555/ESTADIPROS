@@ -15,6 +15,7 @@ variable (el WRF arranca cada día a las 00 UTC desde el GFS). Cada una entra so
 
 Uso:
   python train/e20_ridge_pesos.py                      # -> ridge_w_{anom_rbf,anom_lin,res_rbf}.json en la carpeta de salidas (unos 85 min de CPU)
+  python train/e20_ridge_pesos.py --sin-extra          # solo la primera etapa (50 min); así se armó la maestra E23
   python train/e20_ridge_pesos.py --solo-extra         # solo la segunda etapa, partiendo de los json que ya existen (35 min)
   python train/e20_ridge_pesos.py --rapido             # prueba rápida de la cadena (5 min)
   python train/e12_mezcla.py --pesos --final ...       # la mezcla usa esos pesos
@@ -62,6 +63,7 @@ def objetivo(trn, obj, s):
 def main():
     global FACTORES, VUELTAS, LAMS, FACTORES_X, VUELTAS_X
     if "--rapido" in sys.argv: FACTORES, VUELTAS, LAMS, FACTORES_X, VUELTAS_X = (0.0,), 1, LAMS[::3], (1.0,), 1   # prueba rápida de la cadena
+    if "--sin-extra" in sys.argv: VUELTAS_X = 0   # solo la primera etapa (pesos del kernel), sin entradas derivadas
     cortes = {"n": ~val, "g": M.t < M.CORTE_GAP}; G = {k: gram(c) for k, c in cortes.items()}; Yv = Y[val]
     for obj, kind in RIDGES:
         T = {k: objetivo(c, obj, G[k][1]) for k, c in cortes.items()}
