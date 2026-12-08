@@ -43,6 +43,17 @@ PERFILES = {
               "fases": {"recien_nacidas": {"nombre": "Recién nacidas (menos de 1 mes)", "critico": 0.0, "fuerte": -5.0},
                         "destetadas": {"nombre": "De 1 a 6 meses", "critico": -3.0, "fuerte": -8.0}}},
 }
+# Lo que el agricultor marca en "¿Qué siembras o crías?" (selección múltiple): un cultivo o animal por entrada, con sus umbrales
+# y su fuente en app/datos/umbrales_chacra.json. Papa, maíz y crías siguen arriba (la alerta completa del servidor se calcula para
+# ellos, BASES); los demás se agregan a PERFILES para que el servidor también los evalúe (reportes, "Ya lo hice", pruebas).
+UMBRALES_CHACRA = json.loads((DATOS / "umbrales_chacra.json").read_text(encoding="utf-8"))
+ITEMS = UMBRALES_CHACRA["items"]
+BASES = ("papa", "maiz", "crias")
+for _k, _v in ITEMS.items():
+    if _k in PERFILES: continue
+    PERFILES[_k] = {"nombre": _v["nombre"], "tipo": _v["tipo"], "variable": "sensacion" if _v["tipo"] == "ganado" else "temperatura",
+                    "fuente": "guía orientativa" if _v["guia_orientativa"] else _v["fuente"],
+                    "fases": {f: dict(x) for f, x in _v["fases"].items()}}
 # La helada sobre la hoja suele ser más fría que el aire a 2 m, que es lo que predice el modelo.
 # Este margen (°C) se suma al umbral del cultivo. Es un supuesto del equipo y es lo que se calibra con los reportes.
 MARGEN_HOJA = {"cultivo": 2.0, "ganado": 0.0}
@@ -412,7 +423,7 @@ def explicar(e, dem, sector):
 # Reporte ampliado (sin cuentas y sin DNI): a qué anexo o caserío corresponde, cuántas familias, qué se perdió y, solo si la
 # persona acepta que el municipio la contacte, un teléfono. El teléfono nunca se entrega a la vista del agricultor.
 CAMPOS = ["registrado", "noche", "sector", "provincia", "perfil", "fase", "hubo_helada", "dano", "comentario", "tmin_modelo", "color", "origen",
-          "anexo", "familias", "perdida", "crias_perdidas", "telefono", "acepta_contacto"]
+          "anexo", "familias", "perdida", "crias_perdidas", "telefono", "acepta_contacto", "danos"]
 PERDIDAS = {"poco": "poco", "mitad": "la mitad", "casi_todo": "casi todo"}
 
 
@@ -429,11 +440,11 @@ def _al_dia(ruta, campos):
 
 
 def guardar_reporte(e, noche, hubo_helada, dano, comentario="", origen="usuario", ruta=REPORTES,
-                    anexo="", familias="", perdida="", crias_perdidas="", telefono="", acepta_contacto=False):
+                    anexo="", familias="", perdida="", crias_perdidas="", telefono="", acepta_contacto=False, danos=""):
     ruta = Path(ruta); ruta.parent.mkdir(parents=True, exist_ok=True); nuevo = not ruta.exists()
     if not nuevo: _al_dia(ruta, CAMPOS)
     extra = dict(anexo=anexo or e["sector"], familias=familias, perdida=perdida if perdida in PERDIDAS else "", crias_perdidas=crias_perdidas,
-                 telefono=telefono if acepta_contacto else "", acepta_contacto="sí" if acepta_contacto and telefono else "")
+                 telefono=telefono if acepta_contacto else "", acepta_contacto="sí" if acepta_contacto and telefono else "", danos=danos)
     with open(ruta, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CAMPOS)
         if nuevo: w.writeheader()
@@ -508,3 +519,43 @@ def margen_sugerido(reportes, critico=-1.0, minimo=5):
     t = [float(r["tmin_modelo"]) for r in reportes if r["hubo_helada"] == "sí" and r.get("origen") != "demostración"]
     if len(t) < minimo: return None
     return round(max(float(np.percentile(t, 75)) - critico, 0.0), 1)
+
+
+# Municipio: estado de cada aviso del campo (Nuevo -> Verificado -> Ayuda en camino -> Entregado) y registro de las alertas
+# que el municipio manda a los agricultores (en la demostración no sale ningún SMS real). Bitácoras: la última fila manda.
+ESTADOS_AVISO = ["nuevo", "verificado", "en_camino", "entregado"]
+ESTADOS = SALIDAS / "estados_avisos.csv"
+ALERTAS = SALIDAS / "alertas_enviadas.csv"
+
+
+def _anotar(ruta, campos, fila):
+    ruta = Path(ruta); ruta.parent.mkdir(parents=True, exist_ok=True); nuevo = not ruta.exists()
+    with open(ruta, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=campos)
+        if nuevo: w.writeheader()
+        w.writerow(dict(registrado=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), **fila))
+
+
+def _leer(ruta):
+    ruta = Path(ruta)
+    if not ruta.exists(): return []
+    with open(ruta, encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def guardar_estado(noche, aviso, estado, ruta=None):
+    if estado not in ESTADOS_AVISO: raise ValueError(f"estado desconocido: {estado}")
+    _anotar(ruta or ESTADOS, ["registrado", "noche", "aviso", "estado"], dict(noche=str(noche), aviso=str(aviso)[:200], estado=estado))
+
+
+def leer_estados(noche=None, ruta=None):
+    """{id del aviso: estado} de una noche (o de todas)."""
+    return {r["aviso"]: r["estado"] for r in _leer(ruta or ESTADOS) if not noche or r["noche"] == noche}
+
+
+def guardar_alerta(noche, sectores, ruta=None):
+    _anotar(ruta or ALERTAS, ["registrado", "noche", "sectores", "origen"], dict(noche=str(noche), sectores=";".join(sectores), origen="demostración"))
+
+
+def leer_alertas(noche=None, ruta=None):
+    return [dict(r, sectores=[s for s in r["sectores"].split(";") if s]) for r in _leer(ruta or ALERTAS) if not noche or r["noche"] == noche]

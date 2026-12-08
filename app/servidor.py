@@ -55,7 +55,7 @@ EMOJIS = {"papa": "🥔", "maiz": "🌽", "crias": "🦙", "germinacion": "🌱"
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".mp3": "audio/mpeg",
          ".json": "application/json; charset=utf-8", ".ico": "image/x-icon", ".woff2": "font/woff2"}
-API = 8          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
+API = 9          # sube cuando la interfaz necesita campos nuevos: así avisa si el servidor abierto es de una versión anterior
 HORAS_VIVO = 108  # horas de GFS hacia adelante: alcanzan para esta noche y las tres que siguen
 REFRESCO_H = float(os.environ.get("QASA_REFRESCO_H", 3))   # en vivo, el GFS se vuelve a bajar cuando la descarga tiene más de 3 horas
 RANCHA_REFRESCO_H = 6  # la rancha mira días enteros: su GFS (más largo) se vuelve a bajar cada 6 horas
@@ -91,7 +91,10 @@ EXPOSICION = _exposicion()
 STATIC = dict(np.load(RAIZ / "data" / "static.npz"))
 DEM = STATIC["dem"].astype(float)
 SESGO = np.vectorize(lambda a: H.error_modelo(a)[0])(DEM)      # sesgo de la mínima por altura, medido en validación
-COMBOS = [(p, f) for p, d in H.PERFILES.items() for f in d["fases"]]
+# La alerta completa (series, mensajes, plan) se calcula para papa, maíz y crías. Los demás cultivos y animales de
+# app/datos/umbrales_chacra.json se evalúan en la interfaz con la misma serie del modelo y su propio umbral: así la respuesta
+# no crece de 4.7 a más de 15 MB.
+COMBOS = [(p, f) for p in H.BASES for f in H.PERFILES[p]["fases"]]
 
 def _huella_modelo():
     """Nombre del modelo final y una huella de su receta, sin cargarlo. Con la huella se reconoce en disco un pronóstico
@@ -171,9 +174,10 @@ def malla():
                 sectores=[dict(nombre=s["sector"], provincia=s["provincia"], fila=s["fila"], columna=s["columna"], altura=s["altura_celda_m"],
                                quebrado=quebrado(s["fila"], s["columna"]), **EXPOSICION.get(s["sector"], {})) for s in SECTORES],
                 clave_demo=CLAVE_DEMO if CLAVE_MUNI == CLAVE_DEMO else None, regla_ayuda=REGLA_AYUDA,
-                perfiles={p: dict(nombre=d["nombre"], emoji=EMOJIS[p], tipo=d["tipo"], fuente=d["fuente"],
-                                  fases=[dict(clave=f, nombre=v["nombre"], emoji=EMOJIS[f], critico=v["critico"], fuerte=v["fuerte"]) for f, v in d["fases"].items()])
+                perfiles={p: dict(nombre=d["nombre"], emoji=EMOJIS.get(p, ""), tipo=d["tipo"], fuente=d["fuente"],
+                                  fases=[dict(clave=f, nombre=v["nombre"], emoji=EMOJIS.get(f, ""), critico=v["critico"], fuerte=v["fuerte"]) for f, v in d["fases"].items()])
                           for p, d in H.PERFILES.items()},
+                items=H.ITEMS, estados_aviso=H.ESTADOS_AVISO, mensajes_qu={k: v for k, v in H.MENSAJES.get("qu", {}).items() if k.startswith("accion_")},
                 calibracion=H.CALIBRACION, quechua_revisado=bool(H.MENSAJES.get("quechua_revisado")),
                 margen_hoja=H.MARGEN_HOJA["cultivo"], caso_real=CASO_REAL, modelo=MODELO_NOMBRE, modelo_archivo=CONFIG.name, api=API, sms_max=H.SMS_MAX,
                 # Celdas del GFS (27 km) para dibujarlas sobre el mapa, y los dibujos que hay en app/web/assets/
@@ -211,7 +215,7 @@ def _compacto(e, s, cuando, tend=None):
     t, o = H.titular(e); r1 = lambda v: round(float(v), 1)
     return dict(c=e["color"], p=min(99, round(100 * e["prob"])), pf=min(99, round(100 * e["prob_fuerte"])), nivel=H.nivel_riesgo(e["prob"]), v=round(e["valor_min"], 2), tmin=r1(e["tmin"]), st=r1(e["st_min"]), viento=round(e["viento_kmh"]), rh=round(e["rh"]),
                 hmin=H.hora_12(e["hora_min"]), kmin=int(np.argmin(serie)), lim=H.hora_12(e["limite"]), lim_iso=e["limite"].isoformat(),
-                gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]),
+                gfs=r1(e["tmin_gfs"]), umbral=e["umbral"], critico=e["critico"], margen=e["margen"], sigma=r1(e["sigma"]), sg=round(float(e["sigma"]), 3),
                 serie=[r1(x) for x in serie], serie_gfs=[r1(x) for x in e["serie_gfs"]], vientos=[round(float(x)) for x in e["serie_viento"]],
                 rhs=[round(float(x)) for x in e["serie_rh"]], titulo=t, orden=o,
                 cs="".join(c[0] for c in e["color_hora"]), cg="".join(c[0] for c in e["color_hora_gfs"]),   # color de cada hora: r, a o v
@@ -449,8 +453,48 @@ def _detalle_reporte(r, s):
     anexo = r.get("anexo") if r.get("anexo") in nombres else s["sector"]
     tel = "".join(c for c in str(r.get("telefono") or "") if c.isdigit())
     acepta = r.get("acepta") is True and 6 <= len(tel) <= 12
-    return dict(anexo=anexo, familias=_entero(r.get("familias"), 500), perdida=str(r.get("perdida") or ""),
-                crias_perdidas=_entero(r.get("crias"), 5000), telefono=tel if acepta else "", acepta_contacto=acepta)
+    danos, perdida, crias = _danos(r)
+    return dict(anexo=anexo, familias=_entero(r.get("familias"), 500), perdida=perdida if danos else str(r.get("perdida") or ""),
+                crias_perdidas=crias if danos else _entero(r.get("crias"), 5000), telefono=tel if acepta else "", acepta_contacto=acepta,
+                danos=danos)
+
+
+ORDEN_PERDIDA = ["poco", "mitad", "casi_todo"]
+
+
+def _danos(r):
+    """Qué se dañó (puede ser más de uno): cultivos con poco / mitad / casi todo, animales con cuántos se perdieron.
+    Se guarda como 'papa:mitad;alpaca:3'. De paso da la peor pérdida de cultivo y el total de animales, para las columnas de antes."""
+    out, peor, animales = [], "", 0
+    for x in r.get("danos") or []:
+        k = str((x or {}).get("id", ""))
+        if k not in H.ITEMS: continue
+        if H.ITEMS[k]["tipo"] == "cultivo":
+            c = str(x.get("cuanto", ""))
+            if c not in ORDEN_PERDIDA: continue
+            out.append(f"{k}:{c}"); peor = max(peor, c, key=lambda v: ORDEN_PERDIDA.index(v) if v else -1)
+        else:
+            n = _entero(x.get("cuanto"), 5000)
+            if n == "": continue
+            out.append(f"{k}:{n}"); animales += int(n)
+    return ";".join(out), peor, (str(animales) if any(H.ITEMS[s.split(":")[0]]["tipo"] == "ganado" for s in out) else "")
+
+
+def guardar_estado(r):
+    """El municipio cambia el estado de un aviso del campo: nuevo, verificado, ayuda en camino o entregado."""
+    with _candado_rep:
+        H.guardar_estado(r["noche"], r["aviso"], r.get("estado"))
+    return campo(str(r["noche"]), muni=True)
+
+
+def guardar_alerta(r):
+    """El municipio 'envía' la alerta a los agricultores de unos sectores. Demostración: queda el registro, no sale ningún SMS."""
+    nombres = {x["sector"] for x in SECTORES}
+    sectores = [s for s in (r.get("sectores") or []) if s in nombres]
+    if not sectores: raise ValueError("no hay sectores para avisar")
+    with _candado_rep:
+        H.guardar_alerta(r["noche"], sectores)
+    return campo(str(r["noche"]), muni=True)
 
 
 def es_muni(clave):
@@ -476,6 +520,7 @@ def campo(noche=None, muni=False):
         return dict(reportes=rep if muni else _sin_telefono(rep),
                     acciones=[a for a in H.leer_acciones() if not noche or a["noche"] == noche],
                     ayudas=[a for a in H.leer_ayudas() if not noche or a["noche"] == noche],
+                    estados=H.leer_estados(noche), alertas=H.leer_alertas(noche),
                     ahora=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
 
@@ -505,6 +550,7 @@ def tiempo(q):
     sesgo = H.error_modelo(s["altura_celda_m"])[0]
     hoy = datetime.strptime(q.get("fecha") or CASO_REAL, "%Y-%m-%d").date() if caso else ahora_lima().date()
     perfil = q.get("perfil") if q.get("perfil") in H.PERFILES else "papa"
+    if H.PERFILES[perfil]["tipo"] == "ganado": perfil = "crias"      # las fichas de la semana pesan igual para todo animal
     de = lambda k: ROSA[int(round(float(np.degrees(np.arctan2(-Y[k, 2], -Y[k, 3]))) / 45)) % 8]      # de dónde viene el viento
     dias = []
     for n in range(0, 4):
@@ -667,6 +713,10 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json(dict(ok=True, **guardar_accion(cuerpo)))
             if urlparse(self.path).path == "/api/clave":
                 return self._json(dict(ok=es_muni(cuerpo.get("clave"))))
+            if urlparse(self.path).path in ("/api/estado_aviso", "/api/alerta"):
+                if not es_muni(self.headers.get("X-Qasa-Clave")): return self._json(dict(error="hace falta el código del municipio"), 403)
+                f = guardar_estado if urlparse(self.path).path == "/api/estado_aviso" else guardar_alerta
+                return self._json(dict(ok=True, **f(cuerpo)))
             if urlparse(self.path).path == "/api/ayuda":
                 if not es_muni(self.headers.get("X-Qasa-Clave")): return self._json(dict(error="hace falta el código del municipio"), 403)
                 return self._json(dict(ok=True, **guardar_ayuda(cuerpo)))

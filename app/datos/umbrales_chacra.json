@@ -1,0 +1,123 @@
+{
+ "titulo": "Qué siembras o crías: umbrales de helada y frío por cultivo y por animal",
+ "revisado": "2026-12-08",
+ "_como_leer": "JSON no admite comentarios: cada umbral lleva su 'comentario' y cada cultivo o animal su 'fuente'. Si 'guia_orientativa' es true, NO hay una fuente citable verificada para esos números (son un supuesto del equipo) y la app lo muestra como 'Guía orientativa'. 'critico' = temperatura (cultivos: del aire; animales: sensación térmica con el viento) desde la que empieza el daño; 'fuerte' = daño fuerte. A los cultivos la app les suma el margen de la hoja (app/heladas.py, MARGEN_HOJA) porque la hoja se enfría más que el aire. Todo se calcula con la misma predicción del modelo; el modelo no se toca. Lo leen app/heladas.py y la interfaz (app/web/qasa.js).",
+ "items": {
+  "papa": {
+   "nombre": "Papa", "tu": "tu papa", "tipo": "cultivo", "icono": "brote", "base": "papa",
+   "fases": {
+    "germinacion": {"nombre": "Brotando", "critico": -2.0, "fuerte": -3.0},
+    "floracion": {"nombre": "En flor", "critico": -1.0, "fuerte": -2.0},
+    "fructificacion": {"nombre": "Cosechando", "critico": -1.0, "fuerte": -2.0}
+   },
+   "accion_rojo": "tapar con paja", "accion_ambar": "tener lista la paja",
+   "fuente": "FAO, Frost protection: fundamentals, practice and economics, vol. 1, cap. 4, tabla 4.5 (según Ventskevich, 1958), fila 'Potato'. https://www.fao.org/4/y7223e/y7223e0a.htm",
+   "guia_orientativa": false,
+   "comentario": "Rangos de la tabla 4.5: germinación -2 a -3, floración -1 a -2, fructificación -1 a -2 °C. 'Cosechando' usa la columna de fructificación."
+  },
+  "maiz": {
+   "nombre": "Maíz", "tu": "tu maíz", "tipo": "cultivo", "icono": "maiz", "base": "maiz",
+   "fases": {
+    "germinacion": {"nombre": "Brotando", "critico": -2.0, "fuerte": -3.0},
+    "floracion": {"nombre": "En flor", "critico": -1.0, "fuerte": -2.0},
+    "fructificacion": {"nombre": "Cosechando", "critico": -2.0, "fuerte": -3.0}
+   },
+   "accion_rojo": "regar por la tarde", "accion_ambar": "tener lista el agua para regar",
+   "fuente": "FAO, tabla 4.5 (según Ventskevich, 1958), fila 'Corn'. https://www.fao.org/4/y7223e/y7223e0a.htm",
+   "guia_orientativa": false,
+   "comentario": "Germinación -2 a -3, floración -1 a -2, fructificación -2 a -3 °C."
+  },
+  "habas": {
+   "nombre": "Habas", "tu": "tus habas", "tipo": "cultivo", "icono": "haba", "base": null,
+   "fases": {
+    "germinacion": {"nombre": "Brotando", "critico": -5.0, "fuerte": -6.0},
+    "floracion": {"nombre": "En flor", "critico": -2.0, "fuerte": -3.0},
+    "fructificacion": {"nombre": "Cosechando", "critico": -3.0, "fuerte": -4.0}
+   },
+   "accion_rojo": "regar por la tarde", "accion_ambar": "tener lista el agua para regar",
+   "fuente": "FAO, tabla 4.5 (según Ventskevich, 1958), fila 'Beans'. La tabla no dice si es haba (Vicia faba) o frijol.",
+   "guia_orientativa": true,
+   "comentario": "Se usa la única fila de leguminosa de grano 'Beans': germinación -5 a -6, floración -2 a -3, fructificación -3 a -4 °C. Como la fila no nombra al haba, queda como guía orientativa."
+  },
+  "cebada": {
+   "nombre": "Cebada", "tu": "tu cebada", "tipo": "cultivo", "icono": "espiga", "base": null,
+   "fases": {
+    "germinacion": {"nombre": "Brotando", "critico": -7.0, "fuerte": -8.0},
+    "floracion": {"nombre": "En flor", "critico": -1.0, "fuerte": -2.0},
+    "fructificacion": {"nombre": "Cosechando", "critico": -2.0, "fuerte": -4.0}
+   },
+   "accion_rojo": "regar por la tarde", "accion_ambar": "tener lista el agua para regar",
+   "fuente": "FAO, tabla 4.5 (según Ventskevich, 1958), fila 'Barley'. https://www.fao.org/4/y7223e/y7223e0a.htm",
+   "guia_orientativa": false,
+   "comentario": "Germinación -7 a -8, floración -1 a -2, fructificación -2 a -4 °C."
+  },
+  "quinua": {
+   "nombre": "Quinua", "tu": "tu quinua", "tipo": "cultivo", "icono": "panoja", "base": null,
+   "fases": {
+    "germinacion": {"nombre": "Brotando", "critico": -3.0, "fuerte": -5.0},
+    "floracion": {"nombre": "En flor", "critico": -2.0, "fuerte": -3.0},
+    "fructificacion": {"nombre": "Cosechando", "critico": -3.0, "fuerte": -4.0}
+   },
+   "accion_rojo": "regar por la tarde", "accion_ambar": "tener lista el agua para regar",
+   "fuente": null,
+   "guia_orientativa": true,
+   "comentario": "La quinua no está en la tabla 4.5 de la FAO y no se verificó otra fuente (INIA, PROINPA). Números del equipo: más resistente que la papa al brotar y sensible en flor. Falta revisarlos con el INIA."
+  },
+  "oca": {
+   "nombre": "Oca u olluco", "tu": "tu oca u olluco", "tipo": "cultivo", "icono": "tuberculo", "base": null,
+   "fases": {
+    "germinacion": {"nombre": "Brotando", "critico": -2.0, "fuerte": -3.0},
+    "floracion": {"nombre": "En flor", "critico": -1.0, "fuerte": -2.0},
+    "fructificacion": {"nombre": "Cosechando", "critico": -1.0, "fuerte": -2.0}
+   },
+   "accion_rojo": "tapar con paja", "accion_ambar": "tener lista la paja",
+   "fuente": null,
+   "guia_orientativa": true,
+   "comentario": "Sin fuente citable verificada para oca ni olluco. Supuesto del equipo: los mismos números de la papa (tubérculo andino de la misma zona). Falta revisarlos con el INIA o el CIP."
+  },
+  "alpaca": {
+   "nombre": "Alpacas", "tu": "tus crías de alpaca", "linea": "Crías de alpaca", "tipo": "ganado", "icono": "cria", "base": "crias",
+   "fases": {
+    "recien_nacidas": {"nombre": "Crías recién nacidas", "critico": 0.0, "fuerte": -5.0},
+    "destetadas": {"nombre": "Crías de 1 a 6 meses", "critico": -3.0, "fuerte": -8.0}
+   },
+   "accion_rojo": "al cobertizo", "accion_ambar": "acercarlas al cobertizo",
+   "fuente": null,
+   "guia_orientativa": true,
+   "comentario": "Umbral provisional del equipo sobre la sensación térmica (temperatura con viento), el mismo de la alerta de crías de app/heladas.py. Falta una fuente citable (SENAMHI, INIA) o un veterinario."
+  },
+  "oveja": {
+   "nombre": "Ovejas", "tu": "tus corderos", "linea": "Corderos", "tipo": "ganado", "icono": "oveja", "base": "crias",
+   "fases": {
+    "recien_nacidas": {"nombre": "Crías recién nacidas", "critico": 0.0, "fuerte": -5.0},
+    "destetadas": {"nombre": "Crías de 1 a 6 meses", "critico": -3.0, "fuerte": -8.0}
+   },
+   "accion_rojo": "al corral techado", "accion_ambar": "acercarlos al corral techado",
+   "fuente": null,
+   "guia_orientativa": true,
+   "comentario": "Los mismos números provisionales de las crías de alpaca. Sin fuente citable verificada."
+  },
+  "vaca": {
+   "nombre": "Vacas", "tu": "tus terneros", "linea": "Terneros", "tipo": "ganado", "icono": "vaca", "base": null,
+   "fases": {
+    "recien_nacidas": {"nombre": "Crías recién nacidas", "critico": -2.0, "fuerte": -7.0},
+    "destetadas": {"nombre": "Crías de 1 a 6 meses", "critico": -5.0, "fuerte": -10.0}
+   },
+   "accion_rojo": "al corral techado", "accion_ambar": "acercarlos al corral techado",
+   "fuente": null,
+   "guia_orientativa": true,
+   "comentario": "Supuesto del equipo: el ternero aguanta algo más de frío que la cría de alpaca. Sin fuente citable verificada."
+  },
+  "cuy": {
+   "nombre": "Cuyes", "tu": "tus cuyes", "linea": "Crías de cuy", "tipo": "ganado", "icono": "cuy", "base": null,
+   "fases": {
+    "recien_nacidas": {"nombre": "Crías recién nacidas", "critico": 2.0, "fuerte": -2.0},
+    "destetadas": {"nombre": "Crías de 1 a 6 meses", "critico": 0.0, "fuerte": -4.0}
+   },
+   "accion_rojo": "tapar las rendijas del cuyero", "accion_ambar": "tener lista la paja del cuyero",
+   "fuente": null,
+   "guia_orientativa": true,
+   "comentario": "Supuesto del equipo: el cuy vive en la casa o en el cuyero y sufre con las corrientes de aire frío. El modelo da el aire de afuera, no el de adentro. Sin fuente citable verificada."
+  }
+ }
+}

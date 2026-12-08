@@ -95,6 +95,7 @@ def revisar():
     revisar_cache()
     revisar_rancha()
     revisar_usos()
+    revisar_cosas()
     print("Todo en orden.")
 
 
@@ -290,6 +291,65 @@ def revisar_usos():
     assert f["pastear"]["hora"].startswith("Mañana a las "), f["pastear"]["hora"]
     sin_fuente = [k for k, v in US.FICHAS.items() if v["guia_orientativa"]]
     print(f"Esta semana en tu chacra: {n} combinaciones, 5 fichas cada una, sin porcentajes; guía orientativa en: {', '.join(sin_fuente)}.")
+
+
+def _derivar_como_la_interfaz(b, item, fase):
+    """La misma cuenta que derivar() de app/web/qasa.js, con las cifras redondeadas como llegan a la interfaz."""
+    from math import erf, sqrt
+    it = H.ITEMS[item]; f = it["fases"][fase]; margen = H.MARGEN_HOJA[it["tipo"]]
+    sg = round(float(b["sigma"]), 3); v = round(b["valor_min"], 2); umbral = f["critico"] + margen
+    serie = [round(float(x), 1) for x in (b["serie_st"] if it["tipo"] == "ganado" else b["serie_T"])]
+    pr = lambda x: 0.5 * (1 + erf((umbral - x) / sg / sqrt(2)))
+    p = pr(v); c = "rojo" if p >= H.P_ROJO else "ambar" if p >= H.P_AMBAR else "verde"
+    corte = umbral + (sg if c == "ambar" else 0); bajo = [k for k, x in enumerate(serie) if x <= corte]
+    k = bajo[0] if bajo else int(np.argmin(serie)); h = b["horas"][k].hour; h = h + 24 if h < 12 else h
+    return c, p, min(max(h - 2, 17), 21), any(abs(x - corte) <= 0.051 for x in serie)   # último: una hora justo en el corte
+
+
+def revisar_cosas():
+    """La tabla de cultivos y animales (app/datos/umbrales_chacra.json) y la cuenta que hace la interfaz con ella."""
+    svg = (Path(__file__).resolve().parent / "web" / "iconos.svg").read_text(encoding="utf-8")
+    assert set(H.ITEMS) == {"papa", "maiz", "habas", "cebada", "quinua", "oca", "alpaca", "oveja", "vaca", "cuy"}, sorted(H.ITEMS)
+    for k, it in H.ITEMS.items():
+        assert it["tipo"] in ("cultivo", "ganado") and f'id="i-{it["icono"]}"' in svg, (k, it["icono"])
+        assert it["guia_orientativa"] or it["fuente"], f"{k}: sin fuente y sin la marca de guía orientativa"
+        assert it["fuente"] or it["guia_orientativa"], k
+        assert it["accion_rojo"] and it["accion_ambar"] and it["tu"], k
+        fases = {"germinacion", "floracion", "fructificacion"} if it["tipo"] == "cultivo" else {"recien_nacidas", "destetadas"}
+        assert set(it["fases"]) == fases, (k, sorted(it["fases"]))
+        assert all(f["fuerte"] < f["critico"] for f in it["fases"].values()), k
+        if it["base"]:      # papa, maíz, alpacas y ovejas usan la alerta del servidor: los números deben ser los mismos
+            b = H.PERFILES[it["base"]]["fases"]
+            assert all((b[f]["critico"], b[f]["fuerte"]) == (x["critico"], x["fuerte"]) for f, x in it["fases"].items()), k
+    sin_fuente = sorted(k for k, it in H.ITEMS.items() if it["guia_orientativa"])
+    # La interfaz evalúa habas, cebada, quinua, oca, vacas y cuyes con la serie de la alerta base y su propio umbral: debe dar
+    # el mismo color y la misma hora límite que el servidor (H.evaluar), salvo en el borde exacto de un color (redondeo).
+    n = dist = borde = 0
+    for tmin in (-9, -6, -4, -3, -2, -1, 0, 0.6, 1.2, 2.5, 4, 8):
+        for rh, viento in ((25, 1.0), (97, 8.0)):
+            Y, G = noche(tmin, rh, viento)
+            for s in SECTORES[::7]:
+                bases = {t: H.evaluar(Y, G, TIMES, IDX, s, *H.BASES and ({"cultivo": ("papa", "floracion"), "ganado": ("crias", "recien_nacidas")}[t])) for t in ("cultivo", "ganado")}
+                for k, it in H.ITEMS.items():
+                    if it["base"]: continue
+                    for fase in it["fases"]:
+                        e = H.evaluar(Y, G, TIMES, IDX, s, k, fase); c, p, hl, justo = _derivar_como_la_interfaz(bases[it["tipo"]], k, fase); n += 1
+                        if c != e["color"] or hl != e["limite"].hour:
+                            cerca = min(abs(p - H.P_ROJO), abs(p - H.P_AMBAR)) < 0.02 or (c == e["color"] and justo)
+                            assert cerca, (k, fase, tmin, rh, c, e["color"], hl, e["limite"].hour, p)
+                            borde += 1
+                        dist += 1
+    # Bitácoras del municipio: estado de los avisos y alertas enviadas (la última fila manda).
+    with tempfile.TemporaryDirectory() as tmp:
+        r1, r2 = Path(tmp) / "estados.csv", Path(tmp) / "alertas.csv"
+        H.guardar_estado("2024-07-28", "a|Chacas", "verificado", ruta=r1); H.guardar_estado("2024-07-28", "a|Chacas", "en_camino", ruta=r1)
+        assert H.leer_estados("2024-07-28", ruta=r1) == {"a|Chacas": "en_camino"}
+        try: H.guardar_estado("2024-07-28", "a|Chacas", "inventado", ruta=r1); raise AssertionError("aceptó un estado inventado")
+        except ValueError: pass
+        H.guardar_alerta("2024-07-28", ["Chacas", "Carpa"], ruta=r2)
+        assert H.leer_alertas("2024-07-28", ruta=r2)[0]["sectores"] == ["Chacas", "Carpa"]
+    print(f"Qué siembras o crías: {len(H.ITEMS)} cultivos y animales con su fuente o la marca 'guía orientativa' ({', '.join(sin_fuente)});"
+          f" la cuenta de la interfaz coincide con el servidor en {dist - borde} de {dist} casos ({borde} en el borde de un color o de una hora, por el redondeo a 0.1 °C).")
 
 
 if __name__ == "__main__":
