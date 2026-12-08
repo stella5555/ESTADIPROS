@@ -306,6 +306,7 @@ window.QASA_MAPA = (() => {
     if (mejor >= 0) return M.alTocar({ sector: mejor });
     const columna = Math.floor((x - M.enc.x0) / M.enc.e), fila = M.R - 1 - Math.floor((y - M.enc.y0) / M.enc.e);
     if (fila >= 0 && fila < M.R && columna >= 0 && columna < M.C) M.alTocar({ fila, columna });
+    else M.alTocar({ fuera: true });            // fuera de la malla: la app lo dice en vez de no hacer nada
   }
 
   function iniciar(lienzo, malla, alTocar) {

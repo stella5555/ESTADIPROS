@@ -170,8 +170,14 @@ function evItem(id, fase, n = nocheActual(), sector = S.sector, conPunto = true)
   const [bp, bf] = BASE_TIPO[it.tipo], b = evServidor(n, `${bp}|${bf}`, sector, conPunto);
   return b ? derivar(b, id, fase, n.horas) : null;
 }
-/* Todos los sectores, para el mapa: la evaluación del perfil que se mira en cada uno. */
-const evsTodos = n => n.ev[claveEv()] || S.malla.sectores.map((_, k) => evItem(S.perfil, S.fase, n, k, false));
+/* Todos los sectores, para el mapa: en cada uno, lo más urgente de lo que marcó el agricultor (papa, maíz, crías...).
+   Así los puntos no cambian de sentido cuando la alerta grande pasa de un cultivo a un animal al mover la chacra. */
+const masUrgente = (a, b) => (!a ? b : !b ? a : (RANGO[b.c] - RANGO[a.c] || a.p - b.p) < 0 ? b : a);
+const evsTodos = n => {
+  const its = S.items && S.items.length > 1 && !esRancha() ? S.items : null;
+  if (!its) return n.ev[claveEv()] || S.malla.sectores.map((_, k) => evItem(S.perfil, S.fase, n, k, false));
+  return S.malla.sectores.map((_, k) => its.map(x => evItem(x.id, x.fase, n, k, false)).reduce(masUrgente, null) || { c: 'verde', p: 0 });
+};
 const RANGO = { rojo: 0, ambar: 1, verde: 2 };
 /* Lo que marcó el agricultor, de lo más urgente a lo menos: color, riesgo y, a igual riesgo, la hora límite más temprana. */
 function listaCosas(n = nocheActual()) {
@@ -482,15 +488,18 @@ function pintarBotonPlay() {
 }
 
 /* ------------------------------------------------------------------ elegir lugar */
-function elegirSector(k) { S.sector = k; S.punto = null; recordar(); detenerVoz(); if (nocheActual()) S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); }
+function elegirSector(k, vista = null) { S.sector = k; S.punto = null; fijarVista(vista); recordar(); detenerVoz(); if (nocheActual()) S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar(); }
+/* Si se eligió tocando el mapa, el mapa se queda quieto (no se recentra) para que el pin quede donde cayó el dedo. */
+function fijarVista(vista) { S.vistaMapa = vista ? { fila: vista.fila, columna: vista.columna, lugar: lugar().nombre } : null; }
 async function pedirPunto(fila, columna) {
   const r = await fetch(`/api/punto?modo=${S.modo}&fila=${fila}&columna=${columna}`), p = await leerJSON(r);
   if (!r.ok || p.error) throw new Error(p.error || 'sin respuesta');
   return p;
 }
-async function elegirPunto(fila, columna) {
-  try { S.punto = await pedirPunto(fila, columna); } catch (e) { return aviso('No se pudo leer ese punto. Inténtalo otra vez.'); }
-  recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar();
+async function elegirPunto(fila, columna, vista = null) {
+  try { S.punto = await pedirPunto(fila, columna); } catch (e) { aviso('No se pudo leer ese punto. Inténtalo otra vez.'); return false; }
+  fijarVista(vista); recordar(); detenerVoz(); S.hora = S.jugando ? S.hora : evaluacion().kmin; pintar();
+  return true;
 }
 function ubicarEnMalla(lat, lon) {
   const lats = S.malla.lats, lons = S.malla.lons, tol = 0.015;
@@ -1512,7 +1521,7 @@ function pintarMapa() {
   const sectores = ss.map((s, i) => ({ fila: s.fila, columna: s.columna, nombre: s.nombre, color: colorDe(i), peso: evs[i].p,
     sel: !muni && !S.punto && i === S.sector, pueblo: PUEBLOS.has(s.nombre) && (S.punto || muni || i !== S.sector),
     fijo: muni && grupoDe(evs[i]) === 1, rotulo: muni ? enProv(s) && (S.provincia ? evs[i].c !== 'verde' : grupoDe(evs[i]) === 1) : (zoom === 'zona' || colorDe(i) === 'rojo') && (!!S.punto || i !== S.sector) }));
-  let centro = lugar();
+  let centro = !muni && S.vistaMapa && S.vistaMapa.lugar === lugar().nombre ? S.vistaMapa : lugar();
   if (muni) { const v = ss.filter(enProv); centro = { fila: v.reduce((t, s) => t + s.fila, 0) / v.length, columna: v.reduce((t, s) => t + s.columna, 0) / v.length }; }
   MAPA.pintar({ tema: 'claro', campo: (S.fuente === 'gfs' ? n.G : n.T)[k], gfs: S.fuente === 'gfs', zoom, centro, sectores,
     pin: muni ? null : { fila: lugar().fila, columna: lugar().columna, nombre: lugar().nombre, color: rr ? (ranchaEv() || { c: '' }).c : e.c },
@@ -1529,9 +1538,11 @@ function pintarMapa() {
     <span class="credito">Mapa base de referencia (no entra al modelo): relieve SRTM (NASA y USGS) · ríos, lagos y vías © colaboradores de OpenStreetMap.</span>`;
 }
 function alTocarMapa(d) {
+  if (d.fuera) return S.vista === 'muni' ? undefined : aviso('Ahí no llega Qasa. Toca dentro del mapa de la Cordillera Blanca.');
   if (S.vista === 'muni') { if (d.sector !== undefined) hojaAnexo(d.sector); return; }
-  const listo = () => aviso(`Tu chacra: ${lugar().nombre} · ${miles(lugar().altura)} m`);
-  if (d.sector !== undefined) { elegirSector(d.sector); listo(); } else elegirPunto(d.fila, d.columna).then(listo);
+  const listo = ok => { if (ok !== false) aviso(`Tu chacra: ${lugar().nombre} · ${miles(lugar().altura)} m`); };
+  const v = S.vistaMapa && S.vistaMapa.lugar === lugar().nombre ? S.vistaMapa : lugar(), vista = { fila: v.fila, columna: v.columna };
+  if (d.sector !== undefined) { elegirSector(d.sector, vista); listo(); } else elegirPunto(d.fila, d.columna, vista).then(listo);
 }
 
 function pintar() {
@@ -1824,7 +1835,7 @@ function cambiarVista(v) {
   if (v === 'muni' && !MUNI.ok) return hojaMuni();          // sin el código no hay vista del municipio
   S.vista = v; detenerVoz(); pararReproduccion(); cerrarHoja(); S.zoom = Q.get('zoom') || ''; S.hora = horaInicial(); S.firmaCampo = null; pintar(); cargarCampo();
 }
-function cambiarPestana(p) { S.pestana = p; detenerVoz(); pintar(); $('#panel').scrollTop = 0; }
+function cambiarPestana(p) { S.pestana = p; S.vistaMapa = null; detenerVoz(); pintar(); $('#panel').scrollTop = 0; }
 
 document.addEventListener('toggle', ev => { if (ev.target.classList && ev.target.classList.contains('tabla-plegada')) S.tablaAbierta = ev.target.open; }, true);
 document.addEventListener('click', async ev => {
@@ -1948,7 +1959,7 @@ document.addEventListener('click', async ev => {
   else if (d.a === 'datos') { cerrarHoja(); S.modo = S.modo === 'caso' ? 'vivo' : 'caso'; cargarDatos(); }
   else if (d.a === 'hora-' || d.a === 'hora+') { pararReproduccion(); ponerHora(horaK() + (d.a === 'hora+' ? 1 : -1)); }
   else if (d.a === 'play') { S.jugando = !S.jugando; ultimo = 0; pintarBotonPlay(); if (S.jugando) ponerHora(0); }
-  else if (d.a === 'zoom') { S.zoom = zoomActual() === 'zona' ? 'todo' : 'zona'; pintarMapa(); }
+  else if (d.a === 'zoom') { S.zoom = zoomActual() === 'zona' ? 'todo' : 'zona'; S.vistaMapa = null; pintarMapa(); }
   else if (d.a === 'verdes') { S.verVerdes = !S.verVerdes; pintar(); }
   else if (d.a === 'pdf') {                 // en computadora se abre para verlo e imprimirlo; en celular se descarga
     const { blob, nombre } = informePDF(), tactil = window.matchMedia('(pointer: coarse)').matches;
