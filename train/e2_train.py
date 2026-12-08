@@ -462,7 +462,7 @@ def kaggle_plan_v12():
         'xUV': ('--xmask', '0,0,1,1', '--vw', '0,0,1,1'), 'xRH': ('--xmask', '1,0,1,1', '--vw', '1,0,0,0'), 'o1': ('--offs=-1,0,1',), 'largo': ('--epochs', '40')}.items()})
 
 
-def kaggle_plan_r2():
+def kaggle_plan_r2(letra='Q', mas=(), resumen='resumen_r2.json', limpiar=True):
     """Segunda ronda de alumnas (Q). Misma receta que las alumnas P del plan 'final', pero la maestra ya no es el promedio de las
     redes maestras sino la mezcla completa (ridges + maestras + alumnas + modelo de las 00 UTC), que es mejor: 0.4116 contra 0.3992
     en validación. Las predicciones de la maestra se leen de una carpeta (E23_hora0_val.npy y _test.npy; E22_mezclagap_val.npy
@@ -470,7 +470,8 @@ def kaggle_plan_r2():
     import subprocess, sys, json
     run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
     mn, mg = FINAL['maestra']; m = glob.glob(f'/kaggle/input/**/{mn}_test.npy', recursive=True); D = os.path.dirname(m[0]) if m else SUBS
-    humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + (('--limit', '48', '--width', '16') if humo else ())
+    if not m and letra != 'Q': raise SystemExit(f'ABORTA: no encuentro la maestra {mn}_test.npy en /kaggle/input')
+    humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + tuple(mas) + (('--limit', '48', '--width', '16') if humo else ())
     ks = FINAL['cfgs'].split(','); nQ = FINAL['semillas'][1]
     cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
            'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),
@@ -485,12 +486,48 @@ def kaggle_plan_r2():
         except Exception as e: return {'error': str(e)}
     for k in ks:
         c = (*base, *cfg[k], *extra)
-        run(*c, *stop(30), '--pseudo', maestra, '--name', f'{k}Qval_s0')
-        run(*c, *stop(22), '--pseudo', maestra_gap, '--trn_end', '2024051600', '--name', f'{k}Qgap_s0')
-        b = mejor(f'{k}Qval_s0'); ep = int(b.get('epoch', 28))
-        res[f'{k}Q'] = {'val_s0': b, 'gap_s0': mejor(f'{k}Qgap_s0'), 'epoca_final': ep}
-        print('RESUMEN r2', f'{k}Q', res[f'{k}Q'], flush=True); json.dump(res, open(os.path.join(SUBS, 'resumen_r2.json'), 'w'), indent=1)
-        for s in range(nQ): run(*c, *stop(ep), '--pseudo', maestra, '--full', '--seed', str(s), '--name', f'{k}Qfull_s{s}')
+        run(*c, *stop(30), '--pseudo', maestra, '--name', f'{k}{letra}val_s0')
+        run(*c, *stop(22), '--pseudo', maestra_gap, '--trn_end', '2024051600', '--name', f'{k}{letra}gap_s0')
+        b = mejor(f'{k}{letra}val_s0'); ep = int(b.get('epoch', 28))
+        res[f'{k}{letra}'] = {'val_s0': b, 'gap_s0': mejor(f'{k}{letra}gap_s0'), 'epoca_final': ep}
+        print('RESUMEN', resumen, f'{k}{letra}', res[f'{k}{letra}'], flush=True); json.dump(res, open(os.path.join(SUBS, resumen), 'w'), indent=1)
+        for s in range(nQ): run(*c, *stop(ep), '--pseudo', maestra, '--full', '--seed', str(s), '--name', f'{k}{letra}full_s{s}')
+    if not limpiar: return
+    borrar = glob.glob(os.path.join(SUBS, '*.csv'))
+    for pat in ('*val_s*_test.npy', '*gap_s*_test.npy', '*val_s*.pt', '*gap_s*.pt'): borrar += glob.glob(os.path.join(SUBS, pat))
+    for f in borrar: os.remove(f)
+    print('LISTO', flush=True)
+
+
+
+def kaggle_plan_r3():
+    """Tercera corrida (7 dic, noche): más redes de la misma receta para promediar, con una sola diferencia, weight decay 0.2
+    (en v12 fue la única variante que no perdió en ninguna validación: 0.3896 · 0.2855 contra 0.3887 · 0.2814).
+    Etapa R: alumnas de la mezcla E23 como las Q de 'r2' (validación normal, a 1 mes y 3 semillas con todo el train por configuración).
+    Etapa W: maestras como las A de 'final' (2 semillas en validación normal, 1 a 1 mes y 3 con todo el train).
+    La maestra E23 se lee de las salidas de la corrida 'r2', adjuntas al notebook. Solo se adoptan si mejoran la mezcla en validación."""
+    import subprocess, sys, json
+    WD = ('--wd', '0.2')
+    kaggle_plan_r2(letra='R', mas=WD, resumen='resumen_r3_R.json', limpiar=False)
+    run = lambda *args: subprocess.run([sys.executable, __file__, *args], check=False)
+    humo = FINAL.get('humo'); extra = tuple(FINAL['extra']) + WD + (('--limit', '48', '--width', '16') if humo else ())
+    cfg = {'E7': ('--arch', 'res', '--offs=-3,-2,-1,0,1,2,3'),
+           'E8': ('--arch', 'res', '--offs=-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6'),
+           'E9': ('--arch', 'res', '--offs=-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12'),
+           'E6': ('--arch', 'unet', '--lr', '4e-4')}
+    base = ('--epochs', '30', '--wd', '0.05', '--drop', '0.1', '--target', 'res')
+    stop = lambda n: ('--stop', '1' if humo else str(n)); res = {}
+    def mejor(n):
+        try: return json.load(open(os.path.join(SUBS, f'{n}_best.json')))
+        except Exception as e: return {'error': str(e)}
+    for k in FINAL['cfgs'].split(','):
+        c = (*base, *cfg[k], *extra)
+        for sd in (0, 1): run(*c, *stop(24), '--seed', str(sd), '--name', f'{k}Wval_s{sd}')
+        run(*c, *stop(18), '--trn_end', '2024051600', '--name', f'{k}Wgap_s0')
+        b = [mejor(f'{k}Wval_s{sd}') for sd in (0, 1)]; ep = int(round(np.mean([x.get('epoch', 16) for x in b])))
+        res[f'{k}W'] = {'val_s0': b[0], 'val_s1': b[1], 'gap_s0': mejor(f'{k}Wgap_s0'), 'epoca_final': ep}
+        print('RESUMEN r3', f'{k}W', res[f'{k}W'], flush=True); json.dump(res, open(os.path.join(SUBS, 'resumen_r3_W.json'), 'w'), indent=1)
+        for s in range(FINAL['semillas'][0]): run(*c, *stop(ep), '--full', '--seed', str(s), '--name', f'{k}Wfull_s{s}')
     borrar = glob.glob(os.path.join(SUBS, '*.csv'))
     for pat in ('*val_s*_test.npy', '*gap_s*_test.npy', '*val_s*.pt', '*gap_s*.pt'): borrar += glob.glob(os.path.join(SUBS, pat))
     for f in borrar: os.remove(f)
@@ -501,5 +538,5 @@ PLAN = 'v7'   # plan que corre en Kaggle cuando el script se lanza sin argumento
 
 if __name__ == '__main__':
     import sys
-    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'v12': kaggle_plan_v12, 'final': kaggle_plan_final, 'r2': kaggle_plan_r2}.get(PLAN, kaggle_plan)()
+    if _kag and len(sys.argv) == 1: {'v9': kaggle_plan_v9, 'v10': kaggle_plan_v10, 'v11': kaggle_plan_v11, 'v12': kaggle_plan_v12, 'final': kaggle_plan_final, 'r2': kaggle_plan_r2, 'r3': kaggle_plan_r3}.get(PLAN, kaggle_plan)()
     else: main()
