@@ -1,0 +1,87 @@
+/* Qasa · Colores y medidas.
+   Dos ambientes: "oscuro" (la noche, para el agricultor en su celular) y "claro" (el municipio, que además se imprime).
+   El ambiente lo pone qasa.js en <html data-tema="...">. Para cambiar un color basta tocarlo aquí. */
+
+:root {
+  --fuente: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: Consolas, "Lucida Console", "Courier New", monospace;
+  --radio: 16px;
+  --radio-chico: 11px;
+
+  /* Semáforo sólido: el fondo y el texto que va encima. Siempre se acompaña de un ícono y una palabra. */
+  --rojo: #E5483D;   --sobre-rojo: #070B14;
+  --ambar: #FFC94D;  --sobre-ambar: #1D1400;
+  --verde: #3DBE7A;  --sobre-verde: #062012;
+
+  /* Paleta de marca, sacada del logo: noche andina, azul del copo, escarcha y el fuego de la gota.
+     El fuego es solo adorno (logo, barra de arriba, bordes): nunca en botones ni avisos, para no confundirlo con el ámbar. */
+  --marca-noche: #0B1A36;  --marca-copo: #0C3263;  --marca-escarcha: #E1F3FD;  --marca-fuego: #FE9F03;
+  --tejido-1: #B8325A;
+  --tejido-2: #FE9F03;
+  --tejido-3: #FE9F03;
+
+  /* Viñeta de la Alerta: la alpaca guía y su cobertizo (arte de Antigravity). */
+  --vin-cielo-a: #0b1230;   --vin-cielo-b: #24376f;   --vin-helada: #3d6aa8;   --vin-suelo: #284b3a;
+  --cobertizo-pared: #7c5c46;   --cobertizo-techo: #b88b4a;   --cobertizo-luz: #ffd982;
+  --alpaca-lana: #f5efe6;   --alpaca-sombra: #dfd2c0;   --alpaca-cara: #e8dac6;
+  --alpaca-chullo-a: #d93b48;   --alpaca-chullo-b: #f4b731;
+  --alpaca-poncho-a: #9e2a3b;   --alpaca-poncho-b: #e28743;   --alpaca-poncho-c: #2e8b8b;
+  --hoja: #389e5c;   --hoja-oscura: #246e3e;   --flor-papa: #d9b8ff;   --choclo: #f4c542;
+
+  /* Pantalla de un celular básico (vista previa del SMS). */
+  --lcd: #c9d6b8;
+  --sobre-lcd: #1c2414;
+}
+
+:root,
+:root[data-tema="oscuro"] {
+  color-scheme: dark;
+  --fondo: #0B1A36;
+  --sup: #10264A;            /* tarjetas */
+  --sup-2: #173463;          /* botones y tarjetas elevadas */
+  --borde: #284A7E;          /* separadores */
+  --borde-fuerte: #5679B3;   /* contorno de botones y campos */
+  --tinta: #EEF7FD;
+  --tenue: #B5C6E2;
+  --acento: #9FE3FF;         /* hielo: lo que se puede tocar y lo elegido */
+  --sobre-acento: #04203A;
+
+  /* Semáforo como texto o trazo sobre fondo oscuro. */
+  --t-rojo: #FF8A80;
+  --t-ambar: #FFC94D;
+  --t-verde: #5FDC9B;
+  /* Semáforo en celdas pequeñas (tira de la noche, franjas del gráfico). */
+  --c-rojo: #E5483D;
+  --c-ambar: #FFC94D;
+  --c-verde: #3DBE7A;
+
+  --hielo: #9FE3FF;
+  --frio: rgba(96, 168, 255, .5);
+  --sombra: 0 8px 24px rgba(3, 8, 24, .36);
+  --velo: rgba(4, 9, 24, .76);
+}
+
+:root[data-tema="claro"] {
+  color-scheme: light;
+  --fondo: #F1F6FB;
+  --sup: #FFFFFF;
+  --sup-2: #E4EDF7;
+  --borde: #D2DDEB;
+  --borde-fuerte: #7B8DAE;
+  --tinta: #0B1A36;
+  --tenue: #44567A;
+  --acento: #134A8E;
+  --sobre-acento: #FFFFFF;
+
+  --t-rojo: #B0251C;
+  --t-ambar: #875000;
+  --t-verde: #146E3D;
+  --c-rojo: #E5483D;
+  --c-ambar: #FFC94D;
+  --c-verde: #3DBE7A;
+
+  --hielo: #134A8E;
+  --frio: rgba(70, 150, 235, .4);
+  --sombra: 0 8px 24px rgba(14, 30, 58, .12);
+  --velo: rgba(14, 30, 58, .5);
+}

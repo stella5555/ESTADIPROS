@@ -1,0 +1,25 @@
+{
+  "name": "qasa-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Video pitch de Qasa (ESTADIPROS) en Remotion",
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "studio": "node scripts/assets.mjs && remotion studio src/index.ts",
+    "render": "node scripts/assets.mjs && remotion render src/index.ts QasaFinal out/qasa_final_sin_voz.mp4 --codec=h264 --crf=19 --audio-codec=aac",
+    "render:sin-musica": "remotion render src/index.ts QasaSinMusica out/audio_sin_musica.m4a --codec=aac && remotion ffmpeg -y -i out/qasa_final_sin_voz.mp4 -i out/audio_sin_musica.m4a -map 0:v -map 1:a -c copy out/qasa_final_sin_musica.mp4",
+    "render:todo": "npm run render && npm run render:sin-musica",
+    "fotograma": "node scripts/assets.mjs && remotion still src/index.ts QasaFinal out/fotograma.png"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/media-utils": "4.0.549",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "typescript": "5.6.3"
+  }
+}

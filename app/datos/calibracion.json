@@ -1,0 +1,65 @@
+{
+ "modelo": "E13 · 20 redes + ridge RBF + ridge lineal + modelo de las 00 UTC",
+ "validacion": "16 al 30 de junio de 2024",
+ "noches": 12,
+ "altura_minima_m": 3000,
+ "sesgo": 0.34,
+ "sigma": 0.83,
+ "rmse_modelo": 0.89,
+ "rmse_gfs": 3.31,
+ "heladas_pct": 20.0,
+ "aciertos_modelo": {
+  "detecta": 70,
+  "falsas_alarmas": 9
+ },
+ "aciertos_modelo_sin_sesgo": {
+  "detecta": 82,
+  "falsas_alarmas": 16
+ },
+ "aciertos_gfs": {
+  "detecta": 38,
+  "falsas_alarmas": 60
+ },
+ "bandas": [
+  {
+   "desde": 0,
+   "hasta": 3200,
+   "sesgo": 0.38,
+   "sigma": 0.77,
+   "rmse_modelo": 0.86,
+   "rmse_gfs": 3.07
+  },
+  {
+   "desde": 3200,
+   "hasta": 3600,
+   "sesgo": 0.19,
+   "sigma": 0.85,
+   "rmse_modelo": 0.87,
+   "rmse_gfs": 3.02
+  },
+  {
+   "desde": 3600,
+   "hasta": 4000,
+   "sesgo": 0.26,
+   "sigma": 0.89,
+   "rmse_modelo": 0.93,
+   "rmse_gfs": 3.12
+  },
+  {
+   "desde": 4000,
+   "hasta": 4400,
+   "sesgo": 0.36,
+   "sigma": 0.79,
+   "rmse_modelo": 0.86,
+   "rmse_gfs": 3.16
+  },
+  {
+   "desde": 4400,
+   "hasta": 9000,
+   "sesgo": 0.5,
+   "sigma": 0.78,
+   "rmse_modelo": 0.92,
+   "rmse_gfs": 3.87
+  }
+ ]
+}

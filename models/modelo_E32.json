@@ -1,0 +1,7 @@
+{
+ "nombre": "E32 · promedio de E19 y E31 (6 ridges + 32 redes + modelo de las 00 UTC)",
+ "promedio": [
+  "modelo_E19.json",
+  "modelo_E31.json"
+ ]
+}

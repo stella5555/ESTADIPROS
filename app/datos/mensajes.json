@@ -1,0 +1,33 @@
+{
+ "_nota": "Plantillas fijas de Qasa. Los textos entre llaves se llenan con los datos del pronóstico: no traducirlos ni borrarlos. El quechua es ancashino (Callejón de Huaylas). Cuando un hablante lo revise, cambiar quechua_revisado a true y poner su nombre.",
+ "quechua_revisado": false,
+ "quechua_revisor": "",
+ "es": {
+  "cultivo_rojo": "{emoji} QASA · {sector}: esta noche se espera HELADA. Mínima de {tmin} °C cerca de las {hora_min}. Tu {cultivo} se daña desde {critico} °C. Antes de las {hora_limite}: {accion}.",
+  "cultivo_rojo_hoja": "{emoji} QASA · {sector}: esta noche hay riesgo de helada en la hoja. Mínima del aire de {tmin} °C cerca de las {hora_min}. Tu {cultivo} se daña desde {critico} °C. Antes de las {hora_limite}: {accion}.",
+  "cultivo_ambar": "{emoji} QASA · {sector}: esta noche PUEDE haber HELADA (riesgo {nivel}). Mínima de {tmin} °C cerca de las {hora_min}. Para tu {cultivo}: {accion}.",
+  "cultivo_ambar_hoja": "{emoji} QASA · {sector}: esta noche hay riesgo de helada en la hoja (riesgo {nivel}). Mínima del aire de {tmin} °C cerca de las {hora_min}. Para tu {cultivo}: {accion}.",
+  "cultivo_verde": "{emoji} QASA · {sector}: esta noche no se espera helada. Mínima de {tmin} °C cerca de las {hora_min}. Hoy no necesitas proteger tu {cultivo}.",
+  "ganado_rojo": "{emoji} QASA · {sector}: esta noche habrá FRÍO FUERTE para las crías (viento {viento} km/h → se siente como {st} °C cerca de las {hora_min}). Antes de las {hora_limite}: {accion}.",
+  "ganado_ambar": "{emoji} QASA · {sector}: esta noche el frío PUEDE afectar a las crías (riesgo {nivel}, viento {viento} km/h → se siente como {st} °C cerca de las {hora_min}). Antes de las {hora_limite}: {accion}.",
+  "ganado_verde": "{emoji} QASA · {sector}: esta noche el frío no es peligroso para las crías. Sensación mínima de {st} °C cerca de las {hora_min}.",
+  "accion_cultivo_rojo": "riega la chacra por la tarde y cubre los surcos con paja o manta",
+  "accion_cultivo_ambar": "ten lista la paja o la manta y vuelve a revisar la alerta a las 6 p. m.",
+  "accion_ganado_rojo": "guarda las crías en el cobertizo, con cama seca y sin corrientes de aire",
+  "accion_ganado_ambar": "acerca las crías al cobertizo y ten lista la cama seca"
+ },
+ "qu": {
+  "cultivo_rojo": "{emoji} QASA · {sector}: kanan paqas QASAMUNQAM. Alalaq: {tmin} °C, {hora_min} höra. {cultivo}niki {critico} °C-pita qasawan ushakanmanmi. {hora_limite} hörakama: {accion}.",
+  "cultivo_rojo_hoja": "{emoji} QASA · {sector}: kanan paqas raphipi qasamunmanmi. Alalaq: {tmin} °C, {hora_min} höra. {cultivo}niki {critico} °C-pita qasawan ushakanmanmi. {hora_limite} hörakama: {accion}.",
+  "cultivo_ambar": "{emoji} QASA · {sector}: kanan paqas QASAMUNMANMI. Alalaq: {tmin} °C, {hora_min} höra. {cultivo}nikipaq: {accion}.",
+  "cultivo_ambar_hoja": "{emoji} QASA · {sector}: kanan paqas raphipi qasamunmanmi. Alalaq: {tmin} °C, {hora_min} höra. {cultivo}nikipaq: {accion}.",
+  "cultivo_verde": "{emoji} QASA · {sector}: kanan paqas manam qasamunqatsu. Alalaq: {tmin} °C, {hora_min} höra. Kanan {cultivo}nikita manam tsapänaykitsu.",
+  "ganado_rojo": "{emoji} QASA · {sector}: kanan paqas mallwa uywakunapaq ALLÄPA ALALAQMI kanqa. Wayrawan {st} °C, {hora_min} höra. {hora_limite} hörakama: {accion}.",
+  "ganado_ambar": "{emoji} QASA · {sector}: kanan paqas alalaq mallwa uywakunata QISHYATSINMANMI. Wayrawan {st} °C, {hora_min} höra. {hora_limite} hörakama: {accion}.",
+  "ganado_verde": "{emoji} QASA · {sector}: kanan paqas alalaq mallwa uywakunapaq manam mantsakuypaqtsu. Wayrawan {st} °C, {hora_min} höra.",
+  "accion_cultivo_rojo": "chakraykita tardipa parquy, wachukunata uqshawan o mantawan tsapay",
+  "accion_cultivo_ambar": "uqshata o mantata kamaripay, 6 p. m. yapay rikay",
+  "accion_ganado_rojo": "mallwa uywaykikunata tsaki uqshayuq wasiman wichqay, wayra mana yaykunanpaq",
+  "accion_ganado_ambar": "mallwa uywaykikunata wasi lädunman apay, tsaki uqshata kamaripay"
+ }
+}

@@ -1,0 +1,586 @@
+{
+ "nombre": "E31 · 3 ridges con un kernel por variable y entradas derivadas del GFS + 12 redes maestras + 8 alumnas + 12 alumnas de la mezcla + modelo dedicado a las 00 UTC",
+ "dir_pesos": ".",
+ "redes": {
+  "red_A": {
+   "target": "res",
+   "miembros": [
+    {
+     "pesos": "E9Afull_s0.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Afull_s1.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Afull_s2.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Afull_s0.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Afull_s1.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Afull_s2.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Afull_s0.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Afull_s1.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Afull_s2.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Afull_s0.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Afull_s1.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Afull_s2.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    }
+   ]
+  },
+  "red_P": {
+   "target": "res",
+   "miembros": [
+    {
+     "pesos": "E9Pfull_s0.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Pfull_s1.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Pfull_s0.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Pfull_s1.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Pfull_s0.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Pfull_s1.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Pfull_s0.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Pfull_s1.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    }
+   ]
+  },
+  "red_Q": {
+   "target": "res",
+   "miembros": [
+    {
+     "pesos": "E9Qfull_s0.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Qfull_s1.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E9Qfull_s2.pt",
+     "arch": "res",
+     "offs": "-12,-9,-6,-4,-3,-2,-1,0,1,2,3,4,6,9,12",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Qfull_s0.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Qfull_s1.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E7Qfull_s2.pt",
+     "arch": "res",
+     "offs": "-3,-2,-1,0,1,2,3",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Qfull_s0.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Qfull_s1.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E8Qfull_s2.pt",
+     "arch": "res",
+     "offs": "-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Qfull_s0.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Qfull_s1.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    },
+    {
+     "pesos": "E6Qfull_s2.pt",
+     "arch": "unet",
+     "offs": "-2,-1,0,1,2",
+     "hemb": true,
+     "ph": 4,
+     "topo": true
+    }
+   ]
+  }
+ },
+ "ridges": {
+  "offs": [
+   -6,
+   -4,
+   -3,
+   -2,
+   -1,
+   0,
+   1,
+   2,
+   3,
+   4,
+   6
+  ],
+  "filas": [
+   2,
+   15
+  ],
+  "columnas": [
+   1,
+   11
+  ],
+  "hora_x": 30.0,
+  "ancho": 2.0,
+  "piezas": {
+   "rid_anom_rbf": {
+    "objetivo": "anom",
+    "kernel": "rbf",
+    "lambdas": [
+     4.641588833612777e-05,
+     1e-06,
+     0.0001,
+     2.1544346900318833e-05
+    ],
+    "tau": 60.0,
+    "pesos": [
+     [
+      1.0,
+      0.0,
+      0.0,
+      1.5,
+      3.75,
+      0.6,
+      1.0
+     ],
+     [
+      0.0,
+      1.5,
+      0.0,
+      0.0,
+      3.75,
+      0.7,
+      0.7
+     ],
+     [
+      0.0,
+      0.0,
+      1.5,
+      1.5,
+      1.0,
+      0.7,
+      0.0
+     ],
+     [
+      0.28,
+      0.0,
+      0.7,
+      0.7,
+      1.75,
+      1.0,
+      0.0
+     ]
+    ],
+    "extra": [
+     {
+      "dep": 2.0,
+      "vel": 2.0,
+      "ic_RH": 1.0,
+      "ic_U": 1.0
+     },
+     {
+      "e": 1.0
+     },
+     {
+      "e": 0.5,
+      "dep": 0.5,
+      "vel": 1.0,
+      "ic_U": 1.0,
+      "ic_V": 0.5
+     },
+     {
+      "vel": 1.0,
+      "ic_U": 0.5,
+      "ic_V": 0.5
+     }
+    ]
+   },
+   "rid_anom_lin": {
+    "objetivo": "anom",
+    "kernel": "lin",
+    "lambdas": [
+     0.001,
+     4.641588833612777e-05,
+     0.00046415888336127773,
+     0.00046415888336127773
+    ],
+    "tau": 60.0,
+    "pesos": [
+     [
+      3.75,
+      0.0,
+      0.0,
+      3.75,
+      0.1176,
+      0.7,
+      0.0
+     ],
+     [
+      0.0,
+      3.75,
+      0.6,
+      0.0,
+      4.375,
+      0.7,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.75,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.75,
+      1.0,
+      0.0
+     ]
+    ],
+    "extra": [
+     {
+      "dep": 2.0,
+      "vel": 2.0,
+      "ic_RH": 1.0,
+      "ic_T": 2.0,
+      "ic_U": 2.0
+     },
+     {
+      "e": 2.0,
+      "ic_T": 1.0,
+      "ic_U": 0.5
+     },
+     {
+      "dep": 0.5,
+      "vel": 1.0,
+      "ic_U": 0.5,
+      "ic_V": 0.5
+     },
+     {
+      "dep": 0.5,
+      "vel": 1.0,
+      "ic_U": 0.5,
+      "ic_V": 0.5
+     }
+    ]
+   },
+   "rid_res_rbf": {
+    "objetivo": "res",
+    "kernel": "rbf",
+    "lambdas": [
+     0.0001,
+     0.0001,
+     0.0001,
+     0.00021544346900318823
+    ],
+    "tau": 60.0,
+    "pesos": [
+     [
+      1.05,
+      0.0,
+      0.0,
+      1.5,
+      0.6,
+      0.0,
+      1.05
+     ],
+     [
+      0.9,
+      3.75,
+      1.5,
+      0.0,
+      0.7,
+      0.36,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.5,
+      1.5,
+      1.0,
+      0.7,
+      0.0
+     ],
+     [
+      0.4,
+      0.0,
+      0.7,
+      0.7,
+      0.28,
+      0.49,
+      0.0
+     ]
+    ],
+    "extra": [
+     {
+      "dep": 0.5,
+      "vel": 1.0,
+      "ic_RH": 0.5,
+      "ic_U": 0.5
+     },
+     {
+      "e": 1.0,
+      "ic_RH": 1.0,
+      "ic_U": 0.5
+     },
+     {
+      "e": 0.5,
+      "dep": 0.5,
+      "vel": 1.0,
+      "ic_U": 1.0,
+      "ic_V": 0.5
+     },
+     {
+      "vel": 0.5,
+      "ic_U": 0.5,
+      "ic_V": 0.5
+     }
+    ]
+   }
+  }
+ },
+ "pesos": {
+  "rid_anom_rbf": [
+   0.23551348732018915,
+   0.1288392501768852,
+   0.42143455803815677,
+   0.29030531125228914
+  ],
+  "rid_anom_lin": [
+   0.07125759048622224,
+   0.35616666471651093,
+   0.0,
+   0.0
+  ],
+  "rid_res_rbf": [
+   0.06546988389181374,
+   0.0776747914833372,
+   0.0,
+   0.0
+  ],
+  "red_A": [
+   0.0,
+   0.20305932470335364,
+   0.3600848053690954,
+   0.22520018177644482
+  ],
+  "red_P": [
+   0.0,
+   0.2313711678445896,
+   0.1331751790633232,
+   0.48449450697126606
+  ],
+  "red_Q": [
+   0.6277590383017748,
+   0.0028888010753235216,
+   0.0853054575294247,
+   0.0
+  ]
+ },
+ "hora0": {
+  "hora_utc": 0,
+  "ancho_rbf": 2.0,
+  "kernel": [
+   "rbf",
+   "lin",
+   "lin",
+   "rbf"
+  ],
+  "lambda_rel": [
+   1e-05,
+   0.0031622776601683794,
+   0.0031622776601683794,
+   0.00031622776601683794
+  ],
+  "peso_redes": [
+   0.15,
+   0.2,
+   0.25,
+   0.25
+  ],
+  "red": "red_P"
+ }
+}

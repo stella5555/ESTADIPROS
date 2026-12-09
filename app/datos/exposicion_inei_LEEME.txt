@@ -1,0 +1,53 @@
+Exposición por distrito para la vista Municipio de Qasa (riesgo = amenaza x exposición)
+
+Estos archivos NO entran al modelo. El modelo de Kaggle se entrena y predice solo con la data oficial de la competencia.
+La exposición se usa únicamente en la capa de decisión del producto: ordena los sectores dentro de cada prioridad
+y dice cuánta gente y cuántas alpacas hay en el distrito de cada sector. Si se borran, la app funciona igual y
+simplemente no muestra esa columna.
+
+ARCHIVOS
+- exposicion_inei.csv    una fila por distrito (35 distritos de Áncash donde cae al menos un sector de la app)
+- sector_distrito.csv    a qué distrito pertenece cada uno de los 49 sectores
+
+FUENTES (descargadas del INEI el 7 dic 2026; cifras copiadas tal cual, sin estimar ni completar nada)
+
+1) Población: Censos Nacionales 2017 (XII de Población, VII de Vivienda y III de Comunidades Indígenas).
+   INEI, "Áncash: Resultados Definitivos", Tomo I (publicación digital Lib1552), Cuadro N.º 1:
+   "Población censada, por área urbana y rural; y sexo, según provincia, distrito y edades simples".
+   Archivo: https://www.inei.gob.pe/media/MenuRecursivo/publicaciones_digitales/Est/Lib1552/cuadros/02TOMO_01.xlsx
+   Hoja POB1, fila "DISTRITO <nombre>": columna "Total" (poblacion_2017) y total del área rural (poblacion_rural_2017).
+   Es población CENSADA (la que se empadronó), no la población total estimada con omisión.
+
+2) Alpacas: IV Censo Nacional Agropecuario 2012 (CENAGRO), sistema de consulta de tabulados del INEI.
+   Cuadro N.º 110: "Población de alpacas, por categorías, según tamaño de las unidades agropecuarias".
+   Un tabulado por distrito: https://censos.inei.gob.pe/cenagro/tabulados/TablaPrint.asp?u=<ubigeo>&g=009&c=110
+   Fila "Población" del total del distrito: alpacas_2012 (todas las categorías) y crias_alpaca_2012
+   (columna "Crías, machos y hembras"). Fila "Número de unidades agropecuarias": ua_total_2012 y ua_con_alpacas_2012.
+   Un 0 significa que el censo no registró alpacas en ese distrito (la fila "Población" viene vacía).
+
+3) Distrito de cada sector: punto dentro de polígono con los límites distritales del INEI
+   (versión simplificada publicada en https://github.com/juaneladio/peru-geojson, archivo peru_distrital_simple.geojson).
+   km_al_limite es la distancia del punto al borde de su distrito. Se contrastó con una segunda fuente de límites
+   (GADM 4.1, nivel 3): coinciden 47 de 49 sectores. Los dos casos distintos están en la columna "nota":
+   - Huaraz: es la capital del distrito de Huaraz y se le asigna ese distrito.
+   - Querococha: queda a 0.2 km del límite entre Cátac y Ticapampa; se deja en Cátac (límite del INEI).
+
+COMPROBACIONES HECHAS
+- La suma de los 166 distritos del cuadro del censo da 1,083,519, el total del departamento que publica el mismo cuadro.
+- En cada distrito, las alpacas por categoría suman el total, y las unidades con y sin alpacas suman el total de unidades.
+- Los 35 distritos se leyeron dos veces con programas distintos y dieron las mismas cifras.
+- Los archivos guardados son idénticos, byte por byte, a los que sirve hoy el INEI en esas direcciones.
+
+LO QUE HAY QUE DECIR AL USARLOS
+- Son cifras del DISTRITO completo, no del anexo o sector. Varios sectores comparten distrito (por ejemplo Carpa,
+  Pachacoto y Querococha están en Cátac) y repiten la misma cifra: no se deben sumar por sector.
+- El censo de población es de 2017 y el agropecuario de 2012: sirven para comparar distritos, no como conteo de hoy.
+- El CENAGRO 2012 registra pocas alpacas en esta zona (3,037 en los 35 distritos; 5,066 en todo Áncash) y muy
+  concentradas: Pomabamba 913, Cátac 479, Aquia 243, San Marcos 237, Chiquián 223, Pira 200, San Luis 198.
+  Este archivo no incluye ovinos, que también cuentan para el perfil "crías" de la app.
+
+CÓMO SE USA EN LA APP (app/web/qasa.js)
+- La prioridad (1, 2 o 3) la sigue dando solo la amenaza del modelo.
+- Dentro de cada prioridad los sectores se ordenan por riesgo = amenaza x exposición:
+  amenaza    = promedio de la probabilidad de daño y la de daño fuerte que da el modelo (0 a 1);
+  exposición = promedio de la parte de la población y la parte de las alpacas de la zona que están en el distrito.

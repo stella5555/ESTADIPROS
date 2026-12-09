@@ -3,6 +3,8 @@ data/*
 !data/README.md
 *.npz
 *.csv
+# Excepción: los datos fijos del producto (lista de sectores) sí van al repo
+!app/datos/*.csv
 
 # Caché del GFS y salidas del producto
 gfs_cache.npz
@@ -18,3 +20,7 @@ venv/
 # Claves y entorno
 .env
 kaggle.json
+
+# Carpeta del kernel de Kaggle (tiene el usuario de Kaggle en kernel-metadata.json)
+kaggle_e2/
+kaggle_e3/

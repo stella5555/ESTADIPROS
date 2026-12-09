@@ -1,0 +1,16 @@
+mapa_base_claro.webp · Mapa base topográfico de Qasa (1120 x 2240 px, 32 px por celda de 3 km)
+
+Es solo una imagen de fondo para ubicarse en el mapa de la app.
+NO entra al modelo: el modelo de Kaggle se entrena y predice únicamente con la data oficial de la competencia.
+Si se borra este archivo, la app dibuja el relieve con el DEM oficial de la malla y sigue funcionando igual.
+
+Cubre exactamente la malla del modelo (Cordillera Blanca, Áncash):
+latitud -10.2777 a -8.3896, longitud -78.0467 a -77.0899, norte arriba, proyección lat/lon regular.
+
+Fuentes (descargadas el 7 dic 2026):
+- Relieve (sombreado, tintas de altura y curvas cada 500 m): Terrain Tiles en AWS Open Data, nivel 11.
+  Para esta zona los datos son SRTM, cortesía del U.S. Geological Survey y la NASA (dominio público).
+- Ríos, lagos, glaciares y vías principales: © colaboradores de OpenStreetMap, licencia ODbL
+  (https://www.openstreetmap.org/copyright), consultados con Overpass API.
+
+El dibujo (colores, sombreado, grosor de líneas) lo hizo el equipo ESTADIPROS con un script de Python (numpy y Pillow).

@@ -1,0 +1,70 @@
+{
+ "titulo": "Esta semana en tu chacra: umbrales de las cinco fichas del agricultor (chuño, fumigar, quemar rastrojo, hielo en la carretera, salir a pastear)",
+ "revisado": "2026-12-08",
+ "_como_leer": "JSON no admite comentarios con // o #: el comentario de cada umbral va en su campo 'comentario' y su fuente en 'fuente'. 'fuente': null quiere decir que NO hay una fuente citable verificada: es un supuesto del equipo. Si 'guia_orientativa' es true, la ficha lo dice en pantalla ('Guía orientativa'). Todo se calcula con la misma predicción del modelo (T, RH, U, V por hora en la zona de 3 km de la chacra); el modelo no se toca. Lo lee app/usos.py.",
+ "fichas": {
+  "chuno": {
+   "pregunta": "¿Buena noche para chuño?",
+   "usa": "temperatura mínima de la noche y humedad del aire",
+   "guia_orientativa": true,
+   "umbrales": {
+    "helada_c": {"valor": 0.0, "comentario": "El agua se congela a 0 °C: por debajo, hiela.", "fuente": "física (punto de congelación del agua)"},
+    "helada_fuerte_c": {"valor": -5.0, "comentario": "Desde aquí la ficha dice 'Sí'. Supuesto del equipo: notas de prensa (BBC Mundo, reproducida en T13 y PotatoPro; Los Tiempos, Bolivia) describen noches de hasta -5 °C en zonas sobre 3,800 m, en junio y julio. No se encontró un umbral oficial del CIP ni de la FAO.", "fuente": null},
+    "aire_humedo_pct": {"valor": 80, "comentario": "Humedad media de la noche desde la cual la ficha baja de 'Sí' a 'A medias'. Supuesto del equipo, sin fuente.", "fuente": null}
+   },
+   "fuentes_por_verificar": ["https://www.potatopro.com/es/node/82330 (nota de BBC Mundo sobre el chuño; es prensa, no una norma técnica)"]
+  },
+  "fumigar": {
+   "pregunta": "¿Cuándo fumigar?",
+   "usa": "viento de cada hora del día (6 a. m. a 6 p. m.)",
+   "guia_orientativa": true,
+   "umbrales": {
+    "viento_min_kmh": {"valor": 2, "comentario": "Con el aire quieto tampoco se recomienda aplicar. Rango tomado del resumen de la página de Ontario (ver abajo); la página no se pudo abrir desde aquí el 8 dic 2026 (error 403), así que queda como guía orientativa hasta que alguien la abra y confirme la cifra.", "fuente": null},
+    "viento_max_kmh": {"valor": 15, "comentario": "Con más viento, el producto se va con el aire (deriva). Mismo origen y misma advertencia que el mínimo. Una cartilla del MGAP de Uruguay da un rango más estrecho (6 a 10 km/h; de 11 a 15 km/h, con precauciones): tampoco se pudo abrir.", "fuente": null},
+    "horas_minimas": {"valor": 2, "comentario": "Horas seguidas con viento suave para llamarlo 'ventana'. Decisión del equipo.", "fuente": null}
+   },
+   "fuentes_por_verificar": [
+    "Gobierno de Ontario (OMAFRA), 'How weather conditions affect spray applications': https://www.ontario.ca/page/how-weather-conditions-affect-spray-applications (el resumen del buscador dice: pulverizar con viento de dirección constante, entre 2 y 15 km/h, o lo que indique la etiqueta)",
+    "MGAP Uruguay, 'Recomendaciones para pulverizaciones en verano': https://www.gub.uy/ministerio-ganaderia-agricultura-pesca/comunicacion/publicaciones/recomendaciones-para-pulverizaciones-verano"
+   ],
+   "limites": "El modelo no predice lluvia. La etiqueta del producto manda."
+  },
+  "quemar": {
+   "pregunta": "¿Puedo quemar rastrojo?",
+   "usa": "viento y humedad de cada hora del día",
+   "guia_orientativa": true,
+   "respuesta_fija": "La ficha NUNCA dice 'Sí'. Según el resumen del buscador, INDECI pide no quemar residuos vegetales ni rastrojos ('el fuego puede salirse de control'; propone hacer compost) y un boletín del IGP y la UNSAAC dice que la quema de rastrojos agrícolas está prohibida desde el Decreto Supremo 016-2012-AG. Ninguna de las dos páginas se pudo abrir desde aquí el 8 dic 2026 (gob.pe respondió error 418): abrirlas antes de citarlas en el reporte.",
+   "umbrales": {
+    "viento_fuerte_kmh": {"valor": 15, "comentario": "Viento desde el cual la ficha pasa de 'Mejor no' a 'No: el fuego se escapa' (si además el aire está seco a esa hora). Supuesto del equipo, sin fuente.", "fuente": null},
+    "aire_seco_pct": {"valor": 40, "comentario": "Humedad bajo la cual se dice 'aire seco'. Supuesto del equipo, sin fuente (es el mismo corte que usa la ficha 'Aire' del clima).", "fuente": null}
+   },
+   "fuentes_por_verificar": [
+    "INDECI, campaña 'Preparados ante incendios forestales': https://www.gob.pe/institucion/indeci/campa%C3%B1as/1582-preparados-ante-incendios-forestales-evitar-los-incendios-forestales-esta-en-nuestras-manos",
+    "Decreto Supremo 016-2012-AG (citado por un boletín del IGP): falta leer el texto de la norma"
+   ]
+  },
+  "hielo": {
+   "pregunta": "¿Hielo en la carretera a la feria?",
+   "usa": "temperatura de cada hora, de las 6 p. m. a las 9 a. m.",
+   "guia_orientativa": true,
+   "umbrales": {
+    "helada_c": {"valor": 0.0, "comentario": "Aire a 0 °C o menos: puede haber hielo sobre la pista.", "fuente": "física (punto de congelación del agua)"},
+    "casi_c": {"valor": 2.0, "comentario": "Entre 0 y 2 °C la ficha dice 'Cuidado': la pista (puentes, sombras) puede estar más fría que el aire. Supuesto del equipo: no se encontró un umbral oficial (NWS, Met Office).", "fuente": null}
+   },
+   "limites": "Es la temperatura del aire en la zona de 3 km de la chacra, no la de la pista ni la de toda la ruta: en los pasos más altos hace más frío."
+  },
+  "pastear": {
+   "pregunta": "Salir temprano a pastear",
+   "usa": "sensación térmica (temperatura con viento) entre las 4 y las 7 a. m.",
+   "guia_orientativa": false,
+   "fuente_pantalla": "Niveles de frío con viento: Servicio Meteorológico de Canadá",
+   "umbrales": {
+    "riesgo_bajo_c": {"valor": 0.0, "comentario": "Sensación de 0 a -9: 'Low risk exposure', 'slight increase in physical discomfort'.", "fuente": "Environment and Climate Change Canada, 'Wind chill and the Wind Chill Index', sección 'Your safety risk for wind chill exposure'. https://www.canada.ca/en/services/environment/weather/severeweather/wind-chill-index.html (abierta y leída el 8 dic 2026)"},
+    "riesgo_moderado_c": {"valor": -10.0, "comentario": "Sensación de -10 a -27: 'Moderate risk exposure', 'risk of hypothermia and frostbite if outdoors for long periods of time without adequate protection'.", "fuente": "La misma página de Environment and Climate Change Canada."},
+    "desde_h": {"valor": 4, "comentario": "Primera hora de 'salir temprano'. Decisión del equipo.", "fuente": null},
+    "hasta_h": {"valor": 7, "comentario": "Última hora de 'salir temprano'. Decisión del equipo.", "fuente": null}
+   },
+   "limites": "Los niveles de riesgo son de la fuente y están pensados para adultos sanos; qué abrigo llevar en cada nivel lo redactó el equipo. La fórmula de la sensación térmica es la de Canadá y EE. UU. (2001), la misma de la alerta de crías (app/heladas.py)."
+  }
+ }
+}
