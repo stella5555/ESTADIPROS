@@ -15,7 +15,8 @@ Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóst
 
 ![Mi chacra en la noche real del 28 de julio de 2024: alerta roja para la papa de Pariay, con la orden y la hora, y el mapa de 3 km de la Cordillera Blanca](docs/qasa_chacra.png)
 
-- **Integrantes:** Hilary Penelope Cruz Cruz, Yuriko Odalis Paucar Dias
+- **Integrantes:** Hilary Penelope Cruz Cruz, Yuriko Odalis Paucar Diaz
+- **Demo en línea, sin instalar nada:** https://stella5555.github.io/ESTADIPROS/demo/?modo=caso (noche real del 28 de julio de 2024). Vista del municipio: botón "Soy del municipio", código `qasa2026`. Es la misma app con las predicciones del modelo E32 ya calculadas (`app/armar_demo_web.py`); al tocar el mapa usa el sector más cercano. La app completa, con el GFS de hoy en vivo y cualquier cuadro de 3 km, se corre en local con los pasos de abajo.
 - **Video pitch:** [PENDIENTE: link]
 - **Pesos del modelo:** en Drive, ver [Pesos del modelo](#pesos-del-modelo)
 - **Reporte del producto:** [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md)
@@ -114,7 +115,9 @@ Ese código es solo para la demostración. En un municipio real, quien instala Q
 
 Las 32 redes pesan 563 MB en total. Como pasan de 100 MB, están en Drive y no en el repositorio:
 
-**[PENDIENTE: link de Drive]**
+**[Pesos del modelo en Google Drive](https://drive.google.com/drive/folders/16onxOSuAGOdsneBTK6UDBS6Tu179FOFv?usp=sharing)**
+
+Baja solo los 32 archivos de la tabla (los que tienen `Afull`, `Pfull` o `Qfull` en el nombre). Si en la carpeta ves archivos `E*resfull_s*.pt`, son de una versión anterior y la app no los usa.
 
 | Qué bajar | Cuántos | Dónde ponerlos |
 |---|---|---|

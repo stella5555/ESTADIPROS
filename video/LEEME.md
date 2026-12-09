@@ -36,15 +36,25 @@ npm run render:todo        # los dos
 - **Imágenes y clips:** proyecto **"Qasa" de Higgsfield**. Las imágenes van en `public/personajes/` y los clips de Seedance 2.0 en `public/clips_ia/escena_X.mp4`.
 - **`public/fondos/X.jpg`**: las mismas imágenes en JPG de 2400 px (así el render va más rápido). Se rehacen con:
   `npx remotion ffmpeg -y -i public/personajes/escena_X_completa.png -vf scale=2400:-2 -q:v 3 public/fondos/X.jpg` (para `a` y `h` se usa `escena_X_fondo.png`).
-- **Clips que pueden llegar después** (`escena_f`, `i`, `j`, `k`, `l`): se copian a `public/clips_ia/` y se vuelve a correr `npm run render`. Mientras falten, cada plano usa la imagen más parecida con parallax:
+- **Clips del 8 dic, 9:30 p. m.** (`escena_a`, `b`, `c`, `e`, `g`, `i`, `j`, `k`, `l`; 6 s, 720p, 24 fps). `escena_f` no existe: ese plano usa `fondos/f.jpg` con parallax y paja que vuela. Si falta un clip, el plano cae a la imagen más parecida.
 
-  | Clip | Qué es | Mientras falte |
+  | Clip | Qué es | Cómo termina |
   |---|---|---|
-  | `escena_f.mp4` | Tapan la papa con paja | `fondos/f.jpg` con parallax y paja que vuela |
-  | `escena_i.mp4` | Los vecinos también tapan sus chacras | `fondos/f.jpg` y `fondos/h.jpg` |
-  | `escena_j.mp4` | Funcionarios reunidos en la oficina | `fondos/h.jpg` (la municipalidad) |
-  | `escena_k.mp4` | Cargan el camión | `fondos/h.jpg` (recorte al camión) |
-  | `escena_l.mp4` | El camión llega a la puna, las familias reciben la ayuda | `fondos/h.jpg` y `fondos/g.jpg` |
+  | `escena_a.mp4` | La cordillera de noche, la cámara baja a la casa | Ventisca blanca |
+  | `escena_b.mp4` | Se abre la puerta y la mamá sale corriendo | Barrido |
+  | `escena_c.mp4` | La mamá con la lámpara en la chacra quemada | Se le agrega un barrido digital de 0.3 s |
+  | `escena_e.mp4` | La niña llega con el celular; la cámara entra a la pantalla | Crema: se funde a blanco puro (match cut a la app) |
+  | `escena_g.mp4` | Rocío en la papa sana, la mamá y la niña, el valle al amanecer | Barrido |
+  | `escena_i.mp4` | Tapan la papa con paja; los vecinos saludan al fondo | Barrido |
+  | `escena_j.mp4` | La oficina municipal; la cámara entra a la laptop | Blanco puro (match cut a la app) |
+  | `escena_k.mp4` | Cargan el camión con heno y frazadas | Se le agrega un barrido digital de 0.3 s |
+  | `escena_l.mp4` | El camión llega al pueblo; los niños corren con la alpaca | Interferencia |
+
+- **Dos tropiezos al renderizar con esos clips (y cómo se evitan):**
+  1. Remotion no pudo leer los clips tal como llegaron (`No frame found at position…` en `escena_b`). Se recodifican a 30 fps sin cuadros B antes de renderizar:
+     `npx remotion ffmpeg -y -i escena_X.mp4 -an -c:v libx264 -preset fast -crf 15 -r 30 -g 10 -bf 0 -pix_fmt yuv420p escena_X_30.mp4`
+  2. Dentro de OneDrive, empaquetar falla con `EPERM … symlink` en `public/clips_ia/v1/`. Se copia `public/` a una carpeta local (fuera de OneDrive), se empaqueta con `npx remotion bundle src/index.ts --out-dir <carpeta> --public-dir <copia de public>` y se renderiza desde ese paquete: `npx remotion render <carpeta> QasaFinal out/qasa_final_sin_voz.mp4 --codec=h264 --crf=19 --audio-codec=aac`.
+  El render final del 8 dic se hizo así; los clips originales de `public/clips_ia/` no se tocaron.
 
 - **Demo de la app:** `public/demo/`, grabada con Playwright sobre la app congelada, con el **Python del sistema** (el del `.venv` no tiene Playwright): `python video/grabar_demo.py` desde la raíz (o tomas sueltas: `chacra`, `reporte`, `municipio`, `tablet_chacra`, `laptop_chacra`, `tablet_muni`, `mapas`, `vivo`, `semana`). Usa su propio servidor en el puerto 8010 y devuelve los CSV de `app/salidas` como estaban. Graba `reporte` antes que `municipio`: el aviso "Nuevo" de Chavín sale de ese reporte.
   - Los segundos de cada toma son los del video: si cambian, hay que ajustar `M_CHACRA`, `M_MUNI`, `Z_CHACRA` y `Z_MUNI` en `src/escenas/demos.tsx` y los toques importantes en `src/comp/banda.tsx`.

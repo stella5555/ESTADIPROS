@@ -1,5 +1,8 @@
 # Guion de voces · Qasa
 
+> **Obsoleto (versión de 4:30).** El video final es el de 5:00 sin voz, y la voz se graba encima en CapCut. Las frases del narrador están en la última columna de [docs/GUION_VIDEO.md](../docs/GUION_VIDEO.md).
+
+
 Todo lo que hay que grabar para el video, con el nombre de cada archivo. Cuando un archivo se pone en `video/public/audio/` con su nombre, **entra solo en su lugar** y la música baja mientras suena. No hace falta tocar código.
 
 ## Cómo grabar (sirve el celular)

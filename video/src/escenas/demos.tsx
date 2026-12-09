@@ -63,7 +63,7 @@ const Bloque: React.FC<{
       <div style={{ position: 'absolute', left: x - m.anchoTotal / 2, top: 540 - m.altoTotal / 2, width: m.anchoTotal, transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg) scale(${esc})`, opacity: 1 - eout * eout }}>
         <Dispositivo tipo={tipo} ruta={ruta} alto={alto} zooms={zooms} />
       </div>
-      {entrada === 'match' && f < 7 && <AbsoluteFill style={{ background: '#fff7ea', opacity: interpolate(f, [0, 6], [1, 0], C) }} />}
+      {entrada === 'match' && f < 7 && <AbsoluteFill style={{ background: '#ffffff', opacity: interpolate(f, [0, 6], [1, 0], C) }} />}
       {pout < 0.3 && <Sello texto={sello} style={{ left: 60, top: 34 }} />}
       {/* Tarjeta con lo que hace la app en ese toque */}
       {momentos.map((mo, i) => {
@@ -87,22 +87,22 @@ const Z_CHACRA: ZoomV[] = [
   { t0: 27.2, t1: 30.3, x: 120, y: 620, k: 1.25 },  // próximas noches
 ];
 const M_CHACRA: Momento[] = [
-  { t: 0, chip: 'Elige su chacra', sub: 'Chavín de Huántar · 3,703 m', toma: { clip: CL('e'), desde: 0.2, vel: 0.5, ck0: 1.28, ck1: 1.36, ctx: 10, img: IM('e'), k0: 1.28, k1: 1.36, tx: 10 } },
-  { t: 2.34, chip: 'Papa, maíz y alpacas', sub: 'Lo que quiere proteger', toma: { img: IM('d'), k0: 1.5, k1: 1.66, origen: '70% 62%', tx: 9 } },
-  { t: 6.31, chip: 'Alerta: antes de las 9 p. m.', sub: 'Helada · mínima −1.2 °C a las 6 a. m.', paja: true, toma: { clip: CL('f'), desde: 0.1, ck0: 1.26, ck1: 1.34, ctx: 10, img: IM('f'), k0: 1.3, k1: 1.42, origen: '70% 55%', tx: 6 } },
-  { t: 10.4, chip: 'Cada cosa con su hora', sub: 'Paja · riego · cobertizo', paja: true, toma: { clip: CL('f'), desde: 3, ck0: 1.4, ck1: 1.5, ctx: 12, img: IM('f'), k0: 1.75, k1: 1.92, origen: '52% 62%', tx: 10 } },
+  { t: 0, chip: 'Elige su chacra', sub: 'Chavín de Huántar · 3,703 m', toma: { clip: CL('e'), desde: 2.6, vel: 0.5, ck0: 1.28, ck1: 1.36, ctx: 10, img: IM('e'), k0: 1.28, k1: 1.36, tx: 10 } },
+  { t: 2.34, chip: 'Papa, maíz y alpacas', sub: 'Lo que quiere proteger', toma: { clip: CL('e'), desde: 3.7, vel: 0.3, ck0: 1.3, ck1: 1.4, ctx: 10, img: IM('d'), k0: 1.5, k1: 1.66, origen: '70% 62%', tx: 9 } },
+  { t: 6.31, chip: 'Alerta: antes de las 9 p. m.', sub: 'Helada · mínima −1.2 °C a las 6 a. m.', toma: { clip: CL('i'), desde: 0.1, vel: 0.7, ck0: 1.26, ck1: 1.34, ctx: 10, img: IM('f'), k0: 1.3, k1: 1.42, origen: '70% 55%', tx: 6 } },
+  { t: 10.4, chip: 'Cada cosa con su hora', sub: 'Paja · riego · cobertizo', toma: { clip: CL('i'), desde: 3.0, vel: 0.9, ck0: 1.45, ck1: 1.55, corigen: '55% 60%', ctx: 12, img: IM('f'), k0: 1.75, k1: 1.92, origen: '52% 62%', tx: 10 } },
   { t: 13.02, chip: 'En quechua', sub: 'Borrador, por revisar con un hablante', toma: { clip: CL('e'), desde: 1.4, vel: 0.5, ck0: 1.3, ck1: 1.38, ctx: 10, img: IM('e'), k0: 1.3, k1: 1.38, tx: 10 } },
   { t: 16.02, chip: 'Lo escuchan en voz alta', toma: { clip: CL('e'), desde: 2.9, vel: 0.5, ck0: 1.6, ck1: 1.72, corigen: '50% 52%', ctx: 12, img: IM('e'), k0: 1.6, k1: 1.72, tx: 12 } },
-  { t: 19.5, chip: 'Avisa a sus vecinos', sub: 'Aunque no tengan la app', paja: true, toma: { clip: CL('i'), desde: 0.1, ck0: 1.26, ck1: 1.34, ctx: 10, img: IM('f'), k0: 1.12, k1: 1.24, origen: '60% 55%', tx: 10 } },
-  { t: 23.06, chip: 'Compartido por WhatsApp', toma: { clip: CL('i'), desde: 2.8, ck0: 1.3, ck1: 1.4, ctx: 10, img: IM('h'), espejo: true, k0: 1.3, k1: 1.42, origen: '70% 50%' } },
-  { t: 26.27, chip: 'Próximas noches', sub: 'Lun −0.6 °C · mar 0.2 °C · mié 0.3 °C', toma: { clip: CL('g'), desde: 0.1, vel: 0.6, ck0: 1.26, ck1: 1.34, ctx: 10, img: IM('g'), k0: 1.26, k1: 1.34, tx: 8 } },
+  { t: 19.5, chip: 'Avisa a sus vecinos', sub: 'Aunque no tengan la app', toma: { clip: CL('i'), desde: 0.1, vel: 0.6, ck0: 1.4, ck1: 1.5, corigen: '60% 42%', ctx: 10, img: IM('f'), k0: 1.12, k1: 1.24, origen: '60% 55%', tx: 10 } },
+  { t: 23.06, chip: 'Compartido por WhatsApp', toma: { clip: CL('i'), desde: 2.2, vel: 0.9, ck0: 1.3, ck1: 1.4, ctx: 10, img: IM('h'), k0: 1.3, k1: 1.42, origen: '70% 50%' } },
+  { t: 26.27, chip: 'Próximas noches', sub: 'Lun −0.6 °C · mar 0.2 °C · mié 0.3 °C', toma: { clip: CL('g'), desde: 0.1, vel: 0.4, ck0: 1.26, ck1: 1.34, ctx: 10, img: IM('g'), k0: 1.26, k1: 1.34, tx: 8 } },
   { t: 30.52, chip: 'Planifica su semana', sub: 'Con el mismo modelo', toma: { clip: CL('g'), desde: 2.6, vel: 0.45, ck0: 1.46, ck1: 1.56, corigen: '46% 62%', ctx: 12, img: IM('g'), k0: 1.5, k1: 1.6, origen: '46% 62%', tx: 10 } },
   { t: 32.56, chip: '¿Buena noche para chuño?', sub: 'A medias', toma: { clip: CL('g'), desde: 3.5, vel: 0.4, ck0: 1.3, ck1: 1.38, ctx: 10, img: IM('g'), k0: 1.3, k1: 1.38, origen: '60% 60%', tx: 8 } },
-  { t: 34.55, chip: '¿Cuándo fumigar?', sub: 'De 6 a 11 a. m.', toma: { img: IM('g'), k0: 1.7, k1: 1.82, origen: '62% 60%', tx: 8 } },
+  { t: 34.55, chip: '¿Cuándo fumigar?', sub: 'De 6 a 11 a. m.', toma: { clip: CL('g'), desde: 1.0, vel: 0.4, ck0: 1.3, ck1: 1.38, ctx: 8, img: IM('g'), k0: 1.7, k1: 1.82, origen: '62% 60%', tx: 8 } },
   { t: 36.61, chip: '¿Puedo quemar rastrojo?', sub: 'No quemes hoy', toma: { clip: CL('g'), desde: 4.3, vel: 0.4, ck0: 1.6, ck1: 1.7, corigen: '40% 55%', ctx: 14, img: IM('g'), k0: 1.6, k1: 1.7, origen: '40% 55%', tx: 14 } },
-  { t: 38.56, chip: '¿Hielo en la carretera?', sub: 'Sí, puede haber', toma: { img: IM('g'), k0: 1.5, k1: 1.62, origen: '42% 62%', tx: 10 } },
-  { t: 40.56, chip: '¿Salir a pastear?', sub: 'Abrígate bien', toma: { clip: CL('g'), desde: 5.0, vel: 0.3, ck0: 1.3, ck1: 1.38, ctx: 10, img: IM('g'), k0: 1.3, k1: 1.38, tx: 8 } },
-  { t: 43.0, toma: { img: IM('g'), k0: 1.1, k1: 1.2, tx: 0 }, entra: 'zoom' },
+  { t: 38.56, chip: '¿Hielo en la carretera?', sub: 'Sí, puede haber', toma: { clip: CL('a'), desde: 0.5, vel: 0.5, ck0: 1.2, ck1: 1.3, ctx: 8, img: IM('a'), k0: 1.5, k1: 1.62, tx: 10 } },
+  { t: 40.56, chip: '¿Salir a pastear?', sub: 'Abrígate bien', toma: { clip: CL('g'), desde: 4.5, vel: 0.3, ck0: 1.3, ck1: 1.38, ctx: 10, img: IM('g'), k0: 1.3, k1: 1.38, tx: 8 } },
+  { t: 43.0, toma: { clip: CL('g'), desde: 3.6, vel: 0.5, img: IM('g'), k0: 1.1, k1: 1.2, tx: 0 }, entra: 'zoom' },
 ];
 export const DemoAgricultor: React.FC<P> = ({ dur }) => (
   <Bloque dur={dur} tipo="celular" ruta="demo/caso_chacra.mp4" alto={930} x={540} momentos={M_CHACRA} zooms={Z_CHACRA}
@@ -112,10 +112,10 @@ export const DemoAgricultor: React.FC<P> = ({ dur }) => (
 
 // ---------- El reporte (2:40 a 2:50) · celular ----------
 const M_REPORTE: Momento[] = [
-  { t: 0, chip: '¿Hubo helada?', sub: 'A la mañana siguiente', toma: { clip: CL('g'), desde: 3.2, vel: 0.4, ck0: 1.5, ck1: 1.6, corigen: '62% 60%', ctx: 10, img: IM('g'), k0: 1.6, k1: 1.72, origen: '62% 60%', tx: 8 } },
+  { t: 0, chip: '¿Hubo helada?', sub: 'A la mañana siguiente', toma: { clip: CL('g'), desde: 3.6, vel: 0.4, ck0: 1.3, ck1: 1.4, ctx: 10, img: IM('g'), k0: 1.6, k1: 1.72, origen: '62% 60%', tx: 8 } },
   { t: 2.22, chip: 'Papa: la mitad · 3 crías', sub: 'Daño por cultivo y por animal', toma: { clip: CL('e'), desde: 3.0, vel: 0.5, ck0: 1.4, ck1: 1.5, ctx: 12, img: IM('e'), k0: 1.4, k1: 1.5, tx: 12 } },
-  { t: 5.12, toma: { clip: CL('e'), desde: 4.5, vel: 0.4, ck0: 1.75, ck1: 1.85, corigen: '55% 50%', ctx: 12, img: IM('e'), k0: 1.75, k1: 1.85, tx: 12 }, chip: 'Papa: la mitad · 3 crías', sub: 'Daño por cultivo y por animal' },
-  { t: 7.03, chip: 'Enviado al municipio', sub: 'En 10 segundos', toma: { clip: CL('g'), desde: 4.4, vel: 0.4, ck0: 1.8, ck1: 1.95, corigen: '60% 55%', ctx: 8, img: IM('g'), k0: 1.9, k1: 2.05, origen: '60% 56%', tx: 6 } },
+  { t: 5.12, toma: { clip: CL('e'), desde: 4.5, vel: 0.4, ck0: 1.2, ck1: 1.3, ctx: 12, img: IM('e'), k0: 1.75, k1: 1.85, tx: 12 }, chip: 'Papa: la mitad · 3 crías', sub: 'Daño por cultivo y por animal' },
+  { t: 7.03, chip: 'Enviado al municipio', sub: 'En 10 segundos', toma: { clip: CL('g'), desde: 3.9, vel: 0.3, ck0: 1.4, ck1: 1.5, corigen: '60% 60%', ctx: 8, img: IM('g'), k0: 1.9, k1: 2.05, origen: '60% 56%', tx: 6 } },
 ];
 export const Reporte: React.FC<P> = ({ dur }) => (
   <Bloque dur={dur} tipo="celular" ruta="demo/caso_reporte.mp4" alto={930} x={540} momentos={M_REPORTE}
@@ -139,21 +139,21 @@ const Z_MUNI: ZoomV[] = [
 ];
 const H = IM('h'), G = IM('g');
 const M_MUNI: Momento[] = [
-  { t: 0, chip: '17 sectores en peligro', sub: 'Plan de esta noche', toma: { clip: CL('j'), desde: 0.1, ck0: 1.36, ck1: 1.44, ctx: 16, img: H, espejo: true, k0: 1.15, k1: 1.25 } },
-  { t: 2.66, chip: 'Convoca al COE distrital', toma: { clip: CL('j'), desde: 2.5, ck0: 1.5, ck1: 1.6, ctx: 18, img: H, espejo: true, k0: 1.5, k1: 1.62, tx: -8 } },
+  { t: 0, chip: '17 sectores en peligro', sub: 'Plan de esta noche', toma: { clip: CL('j'), desde: 0.1, vel: 0.4, ck0: 1.36, ck1: 1.44, ctx: 16, img: H, espejo: true, k0: 1.15, k1: 1.25 } },
+  { t: 2.66, chip: 'Convoca al COE distrital', toma: { clip: CL('j'), desde: 1.2, vel: 0.6, ck0: 1.5, ck1: 1.6, ctx: 18, img: H, espejo: true, k0: 1.5, k1: 1.62, tx: -8 } },
   { t: 4.62, chip: 'Alerta a 17 sectores', sub: 'Demostración: no sale ningún SMS', entra: 'whip', toma: { clip: CL('e'), desde: 0.8, vel: 0.6, ck0: 1.4, ck1: 1.48, ctx: 16, img: IM('e'), k0: 1.4, k1: 1.48, tx: 16 } },
-  { t: 6.64, chip: 'El aviso llega a la chacra', sub: 'Demostración: no sale ningún SMS', entra: 'zoom', toma: { clip: CL('e'), desde: 2.4, vel: 0.6, ck0: 1.9, ck1: 2.0, corigen: '50% 55%', ctx: 18, img: IM('e'), k0: 1.9, k1: 2.0, tx: 18 } },
-  { t: 9.66, chip: 'Marco legal: Ley 29664', sub: 'SINAGERD · COE · EDAN', entra: 'whip', toma: { clip: CL('j'), desde: 3.9, vel: 0.8, ck0: 1.36, ck1: 1.46, ctx: 16, img: H, espejo: true, k0: 1.2, k1: 1.32, tx: -4 } },
-  { t: 12.0, chip: 'Zonas: puna y valle', sub: 'Por qué cada una está en peligro', entra: 'zoom', toma: { img: H, k0: 1.3, k1: 1.42, origen: '90% 35%' } },
+  { t: 6.64, chip: 'El aviso llega a la chacra', sub: 'Demostración: no sale ningún SMS', entra: 'zoom', toma: { clip: CL('e'), desde: 2.4, vel: 0.6, ck0: 1.6, ck1: 1.7, corigen: '50% 55%', ctx: 18, img: IM('e'), k0: 1.9, k1: 2.0, tx: 18 } },
+  { t: 9.66, chip: 'Marco legal: Ley 29664', sub: 'SINAGERD · COE · EDAN', entra: 'whip', toma: { clip: CL('j'), desde: 1.6, vel: 0.5, ck0: 1.36, ck1: 1.46, ctx: 16, img: H, espejo: true, k0: 1.2, k1: 1.32, tx: -4 } },
+  { t: 12.0, chip: 'Zonas: puna y valle', sub: 'Por qué cada una está en peligro', entra: 'zoom', toma: { clip: CL('g'), desde: 3.7, vel: 0.3, ck0: 1.36, ck1: 1.46, ctx: 16, img: H, k0: 1.3, k1: 1.42, origen: '90% 35%' } },
   { t: 14.56, chip: 'Despacha heno y kit veterinario', entra: 'whip', toma: { clip: CL('k'), desde: 0.1, ck0: 1.36, ck1: 1.44, ctx: 16, img: H, k0: 1.7, k1: 1.82, origen: '100% 80%', tx: 6 } },
-  { t: 16.06, chip: '10 ayudas despachadas', sub: 'A los sectores de la puna', entra: 'zoom', toma: { clip: CL('k'), desde: 1.7, ck0: 1.5, ck1: 1.6, ctx: 18, img: H, k0: 2.1, k1: 2.28, origen: '100% 86%', tx: 4 } },
+  { t: 16.06, chip: '10 ayudas despachadas', sub: 'A los sectores de la puna', entra: 'zoom', toma: { clip: CL('k'), desde: 1.2, vel: 0.7, ck0: 1.5, ck1: 1.6, ctx: 18, img: H, k0: 2.1, k1: 2.28, origen: '100% 86%', tx: 4 } },
   { t: 19.5, chip: '10 ayudas despachadas', sub: 'A los sectores de la puna', entra: 'whip', toma: { clip: CL('k'), desde: 3.7, ck0: 1.36, ck1: 1.46, ctx: 16, img: H, k0: 1.5, k1: 1.64, origen: '100% 60%' } },
-  { t: 24.01, chip: 'Aviso nuevo de Chavín', sub: 'Llegó del reporte del agricultor', entra: 'whip', toma: { clip: CL('l'), desde: 0.1, ck0: 1.36, ck1: 1.44, ctx: 16, img: H, k0: 1.3, k1: 1.44, origen: '95% 30%', dx: 80 } },
-  { t: 27.06, chip: 'Avisos clasificados por daño', sub: 'Los «ejemplo» son de demostración', entra: 'zoom', toma: { clip: CL('l'), desde: 1.7, ck0: 1.4, ck1: 1.5, ctx: 16, img: G, k0: 1.3, k1: 1.4, tx: 13 } },
-  { t: 29.6, chip: 'Avisos clasificados por daño', sub: 'Los «ejemplo» son de demostración', entra: 'whip', toma: { clip: CL('l'), desde: 2.8, ck0: 1.6, ck1: 1.7, ctx: 18, img: G, k0: 1.55, k1: 1.66, origen: '46% 66%', tx: 16 } },
-  { t: 32.01, chip: 'Distritos con población (INEI)', sub: 'Habitantes y alpacas por distrito', entra: 'zoom', toma: { clip: CL('l'), desde: 3.6, vel: 0.6, ck0: 1.36, ck1: 1.46, ctx: 16, img: G, espejo: true, k0: 1.3, k1: 1.42, tx: 12 } },
-  { t: 35.0, chip: 'Distritos con población (INEI)', sub: 'Habitantes y alpacas por distrito', entra: 'whip', toma: { clip: CL('l'), desde: 4.3, vel: 0.5, ck0: 1.6, ck1: 1.7, ctx: 18, img: G, k0: 1.75, k1: 1.88, origen: '62% 60%', tx: 14 } },
-  { t: 38.06, chip: 'Informe PDF · Ley 29664', sub: 'Listo para imprimir', entra: 'zoom', toma: { clip: CL('l'), desde: 4.9, vel: 0.3, ck0: 1.36, ck1: 1.46, ctx: 16, img: G, k0: 1.4, k1: 1.52, origen: '42% 60%', tx: 14 } },
+  { t: 24.01, chip: 'Aviso nuevo de Chavín', sub: 'Llegó del reporte del agricultor', entra: 'whip', toma: { clip: CL('e'), desde: 4.2, vel: 0.3, ck0: 1.2, ck1: 1.3, ctx: 16, img: IM('e'), k0: 1.4, k1: 1.5, tx: 16 } },
+  { t: 27.06, chip: 'Avisos clasificados por daño', sub: 'Los «ejemplo» son de demostración', entra: 'zoom', toma: { clip: CL('c'), desde: 3.4, vel: 0.5, ck0: 1.36, ck1: 1.44, ctx: 16, img: IM('c'), k0: 1.3, k1: 1.4, tx: 13 } },
+  { t: 29.6, chip: 'Avisos clasificados por daño', sub: 'Los «ejemplo» son de demostración', entra: 'whip', toma: { clip: CL('c'), desde: 4.6, vel: 0.4, ck0: 1.55, ck1: 1.65, corigen: '60% 70%', ctx: 18, img: IM('c'), k0: 1.55, k1: 1.66, origen: '60% 70%', tx: 16 } },
+  { t: 32.01, chip: 'Distritos con población (INEI)', sub: 'Habitantes y alpacas por distrito', entra: 'zoom', toma: { clip: CL('l'), desde: 2.6, vel: 0.6, ck0: 1.36, ck1: 1.46, ctx: 16, img: G, k0: 1.3, k1: 1.42, tx: 12 } },
+  { t: 35.0, chip: 'Distritos con población (INEI)', sub: 'Habitantes y alpacas por distrito', entra: 'whip', toma: { clip: CL('l'), desde: 4.0, vel: 0.4, ck0: 1.6, ck1: 1.7, corigen: '60% 75%', ctx: 18, img: G, k0: 1.75, k1: 1.88, origen: '62% 60%', tx: 14 } },
+  { t: 38.06, chip: 'Informe PDF · Ley 29664', sub: 'Listo para imprimir', entra: 'zoom', toma: { clip: CL('j'), desde: 2.0, vel: 0.4, ck0: 1.36, ck1: 1.46, ctx: 16, img: H, espejo: true, k0: 1.4, k1: 1.52, tx: 14 } },
   { t: 41.8, entra: 'whip', toma: { clip: CL('k'), desde: 0.1, vel: 0.8, img: H, k0: 1.1, k1: 1.22 } },
 ];
 export const DemoMunicipio: React.FC<P> = ({ dur }) => (
