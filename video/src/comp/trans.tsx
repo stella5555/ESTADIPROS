@@ -187,3 +187,20 @@ export const FondoBorroso: React.FC<{ clip?: string; img: string; desde?: number
 export const Vineta: React.FC<{ x: number; y?: number; rx?: number; ry?: number; fuerza?: number }> = ({ x, y = 540, rx = 560, ry = 700, fuerza = 0.62 }) => (
   <AbsoluteFill style={{ pointerEvents: 'none', background: `radial-gradient(${rx}px ${ry}px at ${x}px ${y}px, rgba(0,0,0,${fuerza}), rgba(0,0,0,${fuerza * 0.45}) 55%, transparent 100%)` }} />
 );
+
+// ---------- Barrido digital (0.3 s): una franja de luz cruza el cuadro y deja líneas de barrido; el corte va justo después ----------
+export const BarridoDigital: React.FC<{ desde: number; dur?: number }> = ({ desde, dur = 9 }) => {
+  const f = useCurrentFrame();
+  const p = (f - desde) / dur;
+  if (p < 0 || p > 1.01) return null;
+  const x = p * 125 - 12;
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.max(0, x)}%`, background: 'repeating-linear-gradient(0deg, rgba(6,16,34,.97) 0 6px, rgba(24,70,104,.97) 6px 8px)' }} />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} style={{ position: 'absolute', left: `${x - 4 + random(`bd${i}`) * 14}%`, top: `${i * 17 + random(`bt${i}`) * 6}%`, height: `${3 + random(`bh${i}`) * 7}%`, width: `${8 + random(`bw${i}`) * 16}%`, background: 'rgba(120,225,255,.75)' }} />
+      ))}
+      <div style={{ position: 'absolute', left: `${x - 7}%`, top: 0, bottom: 0, width: '14%', background: 'linear-gradient(90deg, rgba(90,220,255,0), rgba(160,240,255,.9) 50%, #fff 58%, rgba(90,220,255,0))', filter: 'blur(5px)' }} />
+    </AbsoluteFill>
+  );
+};

@@ -43,7 +43,7 @@ const CLICS = DEMOS.flatMap(([esc, clave, vel, t0, fuertes]) => {
   return toquesDe(clave).map((q) => ({ en: e.desde + (q.t - t0) / vel, fuerte: fuertes.some((x) => Math.abs(x - q.t) < 0.5) })).filter((c) => c.en < e.hasta - 0.3);
 });
 // Cortes dentro de las escenas de historia (segundos absolutos) que también llevan barrido.
-const CORTES_INTERNOS = [5.0, 7.5, 86.6, 147.8, 150.5, 153.3, 156.0, 172.7, 175.3, 227.8, 230.5, 233.3, 235.8];
+const CORTES_INTERNOS = [5.0, 7.5, 9.75, 86.6, 147.8, 150.5, 153.3, 156.0, 172.7, 176.3, 227.8, 230.5, 233.3, 235.8];
 
 export const Banda: React.FC<{ sinMusica?: boolean }> = ({ sinMusica }) => (
   <>

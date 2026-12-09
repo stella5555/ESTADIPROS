@@ -56,7 +56,7 @@ export const Dispositivo: React.FC<{
           );
         })}
       </div>
-      {velo > 0 && <div style={{ position: 'absolute', inset: 0, background: '#fff7ea', opacity: velo }} />}
+      {velo > 0 && <div style={{ position: 'absolute', inset: 0, background: '#ffffff', opacity: velo }} />}
       {/* Reflejo del vidrio */}
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(118deg, rgba(255,255,255,.17) 0%, rgba(255,255,255,.05) 22%, rgba(255,255,255,0) 38%, rgba(255,255,255,0) 82%, rgba(255,255,255,.06) 100%)', pointerEvents: 'none' }} />
     </div>
