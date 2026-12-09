@@ -1,6 +1,15 @@
-numpy>=1.24
-pandas==2.2.3
-matplotlib>=3.7
-requests>=2.31
-torch>=2.1
-jupyter>=1.0
+# Qasa · ESTADIPROS · librerías de la app (app/) y del entrenamiento (train/)
+#
+# Probado el 8 de diciembre de 2026 en un clon limpio (Windows 11, Python 3.12.10) con:
+#   numpy 2.5.5 · pandas 2.2.3 · torch 2.15.0 (CPU) · requests 2.34.2 · matplotlib 3.11.2 · jupyter 1.1.1
+# Los pisos de abajo dejan instalar en Python 3.10 o superior; las versiones probadas son las de esta nota.
+
+numpy>=1.24          # todo el producto y el entrenamiento
+pandas==2.2.3        # manejo de fechas en app/modelo_final.py y en train/
+torch>=2.1           # las 32 redes del modelo (corre en CPU, no hace falta GPU)
+requests>=2.31       # descarga del GFS de Open-Meteo (app/gfs_forecast.py)
+matplotlib>=3.7      # gráficos de los notebooks y de app/ejemplo_producto.py
+jupyter>=1.0         # solo para abrir los notebooks de train/
+
+# El servidor de la app (app/servidor.py) usa solo la biblioteca estándar de Python.
+# La API de Kaggle (pip install kaggle) solo hace falta para bajar la data; el README lo explica.

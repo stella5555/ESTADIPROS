@@ -1,0 +1,11 @@
+node_modules/
+out/
+# Videos pesados: los clips de IA y la demo se regeneran o se suben aparte
+public/clips_ia/*.mp4
+public/clips_ia/v1/
+public/demo/*.mp4
+*.mov
+# PNG de Higgsfield (proyecto "Qasa"): pesan ~190 MB y no se suben; el video va a YouTube
+public/personajes/
+public/audio/
+public/demo/
