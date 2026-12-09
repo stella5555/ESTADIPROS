@@ -115,7 +115,9 @@ Ese código es solo para la demostración. En un municipio real, quien instala Q
 
 Las 32 redes pesan 563 MB en total. Como pasan de 100 MB, están en Drive y no en el repositorio:
 
-**[PENDIENTE: link de Drive]**
+**[Pesos del modelo en Google Drive](https://drive.google.com/drive/folders/16onxOSuAGOdsneBTK6UDBS6Tu179FOFv?usp=sharing)**
+
+Baja solo los 32 archivos de la tabla (los que tienen `Afull`, `Pfull` o `Qfull` en el nombre). Si en la carpeta ves archivos `E*resfull_s*.pt`, son de una versión anterior y la app no los usa.
 
 | Qué bajar | Cuántos | Dónde ponerlos |
 |---|---|---|
