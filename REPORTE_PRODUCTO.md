@@ -7,7 +7,7 @@
 
 **Producto:** Qasa · Escudo contra Heladas. Se ejecuta en local en 5 pasos, ver el [README](README.md).
 
-**Video pitch:** [PENDIENTE: link]
+**Video pitch:** https://youtu.be/NMe85dwuZZ8
 
 ![Mi chacra en la noche real del 28 de julio de 2024: alerta roja para la papa de Pariay, con la orden y la hora, y el mapa de 3 km de la Cordillera Blanca](docs/qasa_chacra.png)
 
@@ -48,10 +48,6 @@ Los dos se conectan: lo que el agricultor marca en su celular ("Ya lo hice" y "�
 El agricultor no decide solo por la helada. Con la misma predicción, Qasa le responde otras cinco decisiones de su semana: si la noche sirve para hacer chuño, cuándo fumigar, si puede quemar rastrojo, si habrá hielo en la carretera a la feria y con cuánto abrigo salir a pastear. Es el mismo usuario, no un perfil nuevo.
 
 ![Vista Municipio en la noche real: Prioridad 1, 2 y 3 para los 13 sectores de Recuay, qué enviar, y abajo un aviso de prueba enviado desde Mi chacra](docs/qasa_municipio.png)
-
-### Lo que dijeron las usuarias que la probaron
-
-> [PENDIENTE: pegar aquí las opiniones, textuales y entre comillas. En cada una: quién es (por ejemplo, "agricultora de papa en Recuay"), la fecha y cómo la probó. Si no hay opiniones, borrar este subtítulo completo.]
 
 ## 3. ¿Cuál es la propuesta de valor del producto?
 
