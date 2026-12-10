@@ -17,7 +17,7 @@ Por dentro usa nuestro modelo de la competencia de Kaggle: convierte el pronóst
 
 - **Integrantes:** Hilary Penelope Cruz Cruz, Yuriko Odalis Paucar Diaz
 - **Demo en línea, sin instalar nada:** https://stella5555.github.io/ESTADIPROS/demo/?modo=caso (noche real del 28 de julio de 2024). Vista del municipio: botón "Soy del municipio", código `qasa2026`. Es la misma app con las predicciones del modelo E32 ya calculadas (`app/armar_demo_web.py`); al tocar el mapa usa el sector más cercano. La app completa, con el GFS de hoy en vivo y cualquier cuadro de 3 km, se corre en local con los pasos de abajo.
-- **Video pitch:** [PENDIENTE: link]
+- **Video pitch:** https://youtu.be/NMe85dwuZZ8
 - **Pesos del modelo:** en Drive, ver [Pesos del modelo](#pesos-del-modelo)
 - **Reporte del producto:** [REPORTE_PRODUCTO.md](REPORTE_PRODUCTO.md)
 
